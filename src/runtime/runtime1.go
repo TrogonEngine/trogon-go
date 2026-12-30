@@ -319,6 +319,7 @@ var debug struct {
 	scavtrace                int32
 	scheddetail              int32
 	schedtrace               int32
+	trogonlocked             int32
 	tracebackancestors       int32
 	updatemaxprocs           int32
 	asyncpreemptoff          int32
@@ -387,6 +388,7 @@ var dbgvars = []*dbgVar{
 	{name: "tracebackancestors", value: &debug.tracebackancestors},
 	{name: "tracebacklabels", atomic: &debug.tracebacklabels, def: 1},
 	{name: "tracefpunwindoff", value: &debug.tracefpunwindoff},
+	{name: "trogonlocked", value: &debug.trogonlocked},
 	{name: "updatemaxprocs", value: &debug.updatemaxprocs, def: 1},
 }
 

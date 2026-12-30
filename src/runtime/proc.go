@@ -1147,9 +1147,53 @@ func ready(gp *g, traceskip int, next bool) {
 		trace.GoUnpark(gp, traceskip)
 		traceRelease(trace)
 	}
+	// If the target is wired to a parked M, avoid waking an unrelated
+	// M just to transfer an idle P to the target. Keep mp acquired until
+	// the recipient owns that P, as in wakep.
+	if debug.trogonlocked == 1 && next && gp.lockedm != 0 && mp.locks == 1 && tryReadyLocked(gp) {
+		releasem(mp)
+		return
+	}
 	runqput(mp.p.ptr(), gp, next)
 	wakep()
 	releasem(mp)
+}
+
+// tryReadyLocked is called after the transition to _Grunnable and before
+// runqput. The caller has exclusive responsibility for scheduling gp.
+// Limit this fast path to explicit LockOSThread users waiting for a timer
+// or channel, without changing the ordering of Gosched or preemption.
+func tryReadyLocked(gp *g) bool {
+	if gp.bubble != nil || sched.npidle.Load() == 0 {
+		return false
+	}
+	switch gp.waitreason {
+	case waitReasonChanReceive, waitReasonChanSend, waitReasonSelect, waitReasonSleep:
+	default:
+		return false
+	}
+
+	target := gp.lockedm.ptr()
+	// No one else can resume this G until ready publishes it. Once
+	// the M has committed to sleeping it stays parked until notified.
+	if !target.lockedParked.Load() || target.lockedExt == 0 || target.lockedInt != 0 {
+		return false
+	}
+	lock(&sched.lock)
+	if sched.gcwaiting.Load() || sched.disable.user {
+		unlock(&sched.lock)
+		return false
+	}
+	pp, _ := pidleget(0)
+	if pp == nil {
+		unlock(&sched.lock)
+		return false
+	}
+	sched.nmidlelocked--
+	target.nextp.set(pp)
+	unlock(&sched.lock)
+	notewakeup(&target.park)
+	return true
 }
 
 // freezeStopWait is a large value that freezetheworld sets
@@ -3274,8 +3318,17 @@ func stoplockedm() {
 		handoffp(pp)
 	}
 	incidlelocked(1)
+	// startlockedm can send a wakeup before this M reaches mPark.
+	// The parked M owns both stores so a wakeup delivered early cannot
+	// leave a stale flag behind when the thread is unlocked or reused.
+	if debug.trogonlocked == 1 {
+		gp.m.lockedParked.Store(true)
+	}
 	// Wait until another thread schedules lockedg again.
 	mPark()
+	if debug.trogonlocked == 1 {
+		gp.m.lockedParked.Store(false)
+	}
 	status := readgstatus(gp.m.lockedg.ptr())
 	if status&^_Gscan != _Grunnable {
 		print("runtime:stoplockedm: lockedg (atomicstatus=", status, ") is not Grunnable or Gscanrunnable\n")

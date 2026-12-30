@@ -1,0 +1,5 @@
+go 1.27.1
+
+use ../../../harbor
+
+replace github.com/trogonengine/trogon v0.7.1-harbor.1 => ../../../trogon

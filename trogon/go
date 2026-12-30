@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Use this compiler only for the command being run.
+set -euo pipefail
+GOROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+if [[ ! -x "$GOROOT/bin/go" ]]; then
+    echo "Execute $GOROOT/trogon/build.bash para compilar o fork." >&2
+    exit 1
+fi
+export GOROOT GOTOOLCHAIN=local CGO_ENABLED=0
+export PATH="$GOROOT/bin:$PATH"
+export GOEXPERIMENT=${GOEXPERIMENT-simd}
+exec "$GOROOT/bin/go" "$@"

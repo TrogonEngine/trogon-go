@@ -650,9 +650,10 @@ type m struct {
 	locks           int32
 	dying           int32
 	profilehz       int32
-	spinning        bool // m is out of work and is actively looking for work
-	blocked         bool // m is blocked on a note
-	newSigstack     bool // minit on C thread called sigaltstack
+	spinning        bool        // m is out of work and is actively looking for work
+	blocked         bool        // m is blocked on a note
+	lockedParked    atomic.Bool // M has committed to sleeping in stoplockedm
+	newSigstack     bool        // minit on C thread called sigaltstack
 	printlock       int8
 	incgo           bool          // m is executing a cgo call
 	isextra         bool          // m is an extra m

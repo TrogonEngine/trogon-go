@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Build the working tree against its sibling engine and the local compiler.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+export GOWORK="$here/harbor.work"
+export GOD3_GFX_BACKEND=${GOD3_GFX_BACKEND:-vulkan}
+opts=()
+if [[ ${TROGON_VEC:-1} == 1 ]]; then
+    opts+=(-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonvec=1)
+fi
+# Restrict the experiment to the game, leaving the build tools alone.
+if [[ ${TROGON_LOCKED:-0} == 1 ]]; then
+    opts+=(-exec "'$here/run-locked'")
+fi
+exec "$here/go" -C "$root/harbor" run -buildvcs=false "${opts[@]}" . \
+    -stage "$here/harbor.stage.json" -view delivery -autowalk \
+    -hour 13.7 -dry -vsync=false -width 1920 -aa taa -fps 72 -adaptive=false "$@"

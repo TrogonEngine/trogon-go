@@ -1932,7 +1932,20 @@ func zeroX15(s *ssagen.State) {
 func simdV11(s *ssagen.State, v *ssa.Value) *obj.Prog {
 	p := s.Prog(v.Op.Asm())
 	p.From.Type = obj.TYPE_REG
-	p.From.Reg = simdReg(v.Args[0])
+	// Late lowering can feed a scalar XMM register directly to a
+	// broadcast. Only its low float32 or float64 lane is read.
+	x := v.Args[0]
+	if x.Type.IsFloat() {
+		switch v.Op {
+		case ssa.OpAMD64VBROADCASTSS128, ssa.OpAMD64VBROADCASTSS256, ssa.OpAMD64VBROADCASTSS512,
+			ssa.OpAMD64VBROADCASTSD256, ssa.OpAMD64VBROADCASTSD512, ssa.OpAMD64VPBROADCASTQ128:
+			p.From.Reg = x.Reg()
+		default:
+			v.Fatalf("unexpected scalar SIMD input: %s", v.LongString())
+		}
+	} else {
+		p.From.Reg = simdReg(x)
+	}
 	p.To.Type = obj.TYPE_REG
 	p.To.Reg = simdReg(v)
 	return p

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the pinned engine integration with the same compiler as Harbor.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+repo="$root/trogon"
+rev=7e22dda1983d92a4753eb09b8fe2bd6ce8f132de
+if ! git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null; then
+    echo "Falta a revisão $rev no checkout da Trogon. Consulte trogon/README.md." >&2
+    exit 1
+fi
+mkdir -p "${1:-$root/output/trogon-go/studio}"
+dest=$(cd "${1:-$root/output/trogon-go/studio}" && pwd -P)
+work=$(mktemp -d "$dest/.build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git -C "$repo" archive "$rev" | tar -x -C "$work"
+export TROGON_GO="$here/go" GOFLAGS=-buildvcs=false GOWORK=off
+"$TROGON_GO" -C "$work" test -short ./core/store
+bash "$work/tools/forks/go/studio.sh" "$dest"
