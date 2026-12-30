@@ -1,29 +1,19 @@
 #!/usr/bin/env bash
-# Build the experimental Studio against the same Go tree as Harbor.
+# Build the pinned engine integration with the same compiler as Harbor.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-src="$here/testdata/studio"
 repo="$root/trogon"
-# The store changes are already present in this revision. The patch
-# contains only the profiler integration, never a copy of the Go runtime.
-rev=a0ebd3f8642b878eb697af37e50faccf362edd7e
-git -C "$repo" cat-file -e "$rev^{commit}"
+rev=7e22dda1983d92a4753eb09b8fe2bd6ce8f132de
+if ! git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null; then
+    echo "Falta a revisão $rev no checkout da Trogon. Consulte trogon/README.md." >&2
+    exit 1
+fi
 mkdir -p "${1:-$root/output/trogon-go/studio}"
 dest=$(cd "${1:-$root/output/trogon-go/studio}" && pwd -P)
-work=$(mktemp -d "${TMPDIR:-/tmp}/trogon-studio.XXXXXXXX")
+work=$(mktemp -d "$dest/.build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$work"
-cd "$work"
-git apply --no-index -p2 "$src/profiler.patch"
-export GOWORK=off GOFLAGS=-buildvcs=false
-go="$here/go"
-"$go" version
-"$go" build -o "$dest/calibrate" "$src/calibrate.go"
-"$dest/calibrate" > "$dest/measurements.json"
-"$go" test -short ./core/store ./diagnostics/sceneprofile ./editor/internal/runtimeplay
-"$go" test -short -run 'TestObjectProfiler|TestProfileByteCounters' ./editor/studio
-"$go" build -tags agentapi -o "$dest/trogon-player" "$src/player.go"
-"$go" build -tags agentapi -o "$dest/mcp-bridge" ./agents/cmd/mcp-bridge
-"$go" build -tags agentapi -o "$dest/trogon-studio" ./editor/cmd/studio
-printf 'Studio, player e MCP disponíveis em %s\n' "$dest"
+export TROGON_GO="$here/go" GOFLAGS=-buildvcs=false GOWORK=off
+"$TROGON_GO" -C "$work" test -short ./core/store
+bash "$work/tools/forks/go/studio.sh" "$dest"

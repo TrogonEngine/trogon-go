@@ -1,6 +1,6 @@
 # Trogon Go compartilhado
 
-Fork local do [Go 1.27.1](https://github.com/golang/go/tree/go1.27.1), no commit de origem `862c888e612ac346c7c4d99c9392bdfd265f33b0`. O ramo local se chama `trogon`. O binário identifica a versão como `go1.27.1-trogon3`. A licença do Go está em [LICENSE](../LICENSE).
+Fork da Trogon baseado no [Go 1.27.1](https://github.com/golang/go/tree/go1.27.1), no commit de origem `862c888e612ac346c7c4d99c9392bdfd265f33b0`. O ramo padrão se chama `trogon`. O binário identifica a versão como `go1.27.1-trogon3`. A licença do Go está em [LICENSE](../LICENSE).
 
 ## Uma base para o Studio e o Harbor
 
@@ -16,7 +16,19 @@ Na raiz que contém o diretório `forks/`, execute
 
 O [lançador do Studio](studio) gera o Studio, player, ponte MCP e a calibração em `output/trogon-go/studio/`. O primeiro argumento pode indicar outro diretório de saída. Ele usa o mesmo Go do Harbor. O código do profiler utiliza [TrogonBlockFor](../src/runtime/trogon_heap.go) para identificar blocos de alocação entre referências vivas de uma mesma captura. Cada bloco pode incluir arredondamento e metadados. Os identificadores só valem durante aquela captura.
 
-A compilação usa uma exportação temporária da revisão `a0ebd3f8642b878eb697af37e50faccf362edd7e` da engine, que já inclui as melhorias de armazenamento. Só a [integração do profiler](testdata/studio/profiler.patch) é aplicada à exportação. Alterações locais do Studio em outras revisões ficam de fora dessa compilação reproduzível. A árvore de desenvolvimento e o Go instalado permanecem intactos.
+O lançador exporta a [revisão da engine com suporte ao profiler](https://github.com/TrogonEngine/trogon/commit/7e22dda1983d92a4753eb09b8fe2bd6ce8f132de) para uma pasta temporária e executa o script de compilação da própria engine. Assim a integração do Studio, o player, os testes e a calibração têm uma única origem. A árvore de desenvolvimento e o Go instalado permanecem intactos.
+
+Para preparar um workspace novo, execute a partir da pasta que conterá os repositórios
+
+```sh
+git clone --branch trogon https://github.com/TrogonEngine/trogon-go.git forks/trogon-go
+git clone https://github.com/TrogonEngine/trogon.git trogon
+git -C trogon fetch origin 7e22dda1983d92a4753eb09b8fe2bd6ce8f132de
+./forks/trogon-go/trogon/build.bash
+./forks/trogon-go/trogon/studio
+```
+
+Para compilar a versão de trabalho da engine com as mesmas extensões, execute `./trogon/tools/forks/go/studio.sh` a partir da raiz do workspace em uma revisão que contenha o script.
 
 ## Usar no Harbor
 
