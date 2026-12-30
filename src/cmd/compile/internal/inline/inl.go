@@ -198,6 +198,26 @@ func simdCreditMultiplier(fn *ir.Func) int32 {
 	return 1
 }
 
+// vectorBudget applies the same allowance at analysis and at the call site.
+// Small arrays of floats are common vector values. Passing them by value
+// across a call can materialize intermediate arrays on the stack. Give
+// these helpers a bounded extra allowance when explicitly requested.
+// Do not stack this with the SIMD credit or relax the big-caller limit.
+func vectorBudget(fn *ir.Func, budget int32) int32 {
+	if mult := simdCreditMultiplier(fn); mult != 1 {
+		return mult * budget
+	}
+	if base.Debug.TrogonVec != 0 && budget == inlineMaxBudget {
+		for _, f := range fn.Type().RecvParamsResults() {
+			t := f.Type
+			if t.IsArray() && t.NumElem() >= 2 && t.NumElem() <= 4 && t.Elem().IsFloat() {
+				return budget + budget/2
+			}
+		}
+	}
+	return budget
+}
+
 // inlineBudget determines the max budget for function 'fn' prior to
 // analyzing the hairiness of the body of 'fn'. We pass in the pgo
 // profile if available (which can change the budget), also a
@@ -209,9 +229,7 @@ func simdCreditMultiplier(fn *ir.Func) int32 {
 // happen; changes here merely make inlines possible.
 func inlineBudget(fn *ir.Func, profile *pgoir.Profile, relaxed bool, verbose bool) int32 {
 	// Update the budget for profile-guided inlining.
-	budget := int32(inlineMaxBudget)
-
-	budget *= simdCreditMultiplier(fn)
+	budget := vectorBudget(fn, inlineMaxBudget)
 
 	if IsPgoHotFunc(fn, profile) {
 		budget = inlineHotMaxBudget
@@ -981,7 +999,7 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		maxCost = inlineBigFunctionMaxCost
 	}
 
-	simdMaxCost := simdCreditMultiplier(callee) * maxCost
+	vectorMaxCost := vectorBudget(callee, maxCost)
 
 	if callee.ClosureParent != nil {
 		maxCost *= 2           // favor inlining closures
@@ -990,7 +1008,7 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		}
 	}
 
-	maxCost = max(maxCost, simdMaxCost)
+	maxCost = max(maxCost, vectorMaxCost)
 
 	metric := callee.Inl.Cost
 	if inlheur.Enabled() {

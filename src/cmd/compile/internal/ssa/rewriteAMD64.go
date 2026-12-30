@@ -41954,6 +41954,27 @@ func rewriteValueAMD64_OpAMD64VAESKEYGENASSIST128(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VBROADCASTSD256(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VBROADCASTSD256 l:(VMOVSDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VBROADCASTSD256load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VBROADCASTSD256load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VBROADCASTSD256 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: v.Block.CPUfeatures.hasFeature(CPUavx) && canMergeLoad(v, l) && clobber(l)
 	// result: (VBROADCASTSD256load {sym} [off] ptr mem)
@@ -41979,6 +42000,27 @@ func rewriteValueAMD64_OpAMD64VBROADCASTSD256(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VBROADCASTSD512(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VBROADCASTSD512 l:(VMOVSDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VBROADCASTSD512load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VBROADCASTSD512load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VBROADCASTSD512 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VBROADCASTSD512load {sym} [off] ptr mem)
@@ -42058,6 +42100,27 @@ func rewriteValueAMD64_OpAMD64VBROADCASTSDMasked512(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VBROADCASTSS128(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VBROADCASTSS128 l:(VMOVSSload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VBROADCASTSS128load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSSload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VBROADCASTSS128load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VBROADCASTSS128 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: v.Block.CPUfeatures.hasFeature(CPUavx) && canMergeLoad(v, l) && clobber(l)
 	// result: (VBROADCASTSS128load {sym} [off] ptr mem)
@@ -42083,6 +42146,27 @@ func rewriteValueAMD64_OpAMD64VBROADCASTSS128(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VBROADCASTSS256(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VBROADCASTSS256 l:(VMOVSSload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VBROADCASTSS256load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSSload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VBROADCASTSS256load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VBROADCASTSS256 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: v.Block.CPUfeatures.hasFeature(CPUavx) && canMergeLoad(v, l) && clobber(l)
 	// result: (VBROADCASTSS256load {sym} [off] ptr mem)
@@ -42108,6 +42192,27 @@ func rewriteValueAMD64_OpAMD64VBROADCASTSS256(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VBROADCASTSS512(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VBROADCASTSS512 l:(VMOVSSload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VBROADCASTSS512load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSSload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VBROADCASTSS512load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VBROADCASTSS512 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VBROADCASTSS512load {sym} [off] ptr mem)
@@ -68724,6 +68829,27 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTBMasked512(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTD128(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTD128 l:(VMOVDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTD128load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTD128load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTD128 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTD128load {sym} [off] ptr mem)
@@ -68749,6 +68875,27 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTD128(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTD256(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTD256 l:(VMOVDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTD256load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTD256load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTD256 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTD256load {sym} [off] ptr mem)
@@ -68774,6 +68921,27 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTD256(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTD512(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTD512 l:(VMOVDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTD512load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTD512load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTD512 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTD512load {sym} [off] ptr mem)
@@ -68880,6 +69048,48 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTDMasked512(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTQ128(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTQ128 l:(VMOVSDload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTQ128load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVSDload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTQ128load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
+	// match: (VPBROADCASTQ128 l:(VMOVQload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTQ128load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVQload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTQ128load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTQ128 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTQ128load {sym} [off] ptr mem)
@@ -68905,6 +69115,27 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTQ128(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTQ256(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTQ256 l:(VMOVQload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTQ256load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVQload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTQ256load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTQ256 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTQ256load {sym} [off] ptr mem)
@@ -68930,6 +69161,27 @@ func rewriteValueAMD64_OpAMD64VPBROADCASTQ256(v *Value) bool {
 }
 func rewriteValueAMD64_OpAMD64VPBROADCASTQ512(v *Value) bool {
 	v_0 := v.Args[0]
+	// match: (VPBROADCASTQ512 l:(VMOVQload [off] {sym} ptr mem))
+	// cond: canMergeLoad(v, l) && clobber(l)
+	// result: (VPBROADCASTQ512load [off] {sym} ptr mem)
+	for {
+		l := v_0
+		if l.Op != OpAMD64VMOVQload {
+			break
+		}
+		off := auxIntToInt32(l.AuxInt)
+		sym := auxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(canMergeLoad(v, l) && clobber(l)) {
+			break
+		}
+		v.reset(OpAMD64VPBROADCASTQ512load)
+		v.AuxInt = int32ToAuxInt(off)
+		v.Aux = symToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
 	// match: (VPBROADCASTQ512 l:(VMOVDQUload128 {sym} [off] ptr mem))
 	// cond: canMergeLoad(v, l) && clobber(l)
 	// result: (VPBROADCASTQ512load {sym} [off] ptr mem)

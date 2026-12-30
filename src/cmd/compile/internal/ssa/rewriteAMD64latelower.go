@@ -24,6 +24,18 @@ func rewriteValueAMD64latelower(v *Value) bool {
 		return rewriteValueAMD64latelower_OpAMD64SHRL(v)
 	case OpAMD64SHRQ:
 		return rewriteValueAMD64latelower_OpAMD64SHRQ(v)
+	case OpAMD64VBROADCASTSD256:
+		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSD256(v)
+	case OpAMD64VBROADCASTSD512:
+		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSD512(v)
+	case OpAMD64VBROADCASTSS128:
+		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSS128(v)
+	case OpAMD64VBROADCASTSS256:
+		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSS256(v)
+	case OpAMD64VBROADCASTSS512:
+		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSS512(v)
+	case OpAMD64VPBROADCASTQ128:
+		return rewriteValueAMD64latelower_OpAMD64VPBROADCASTQ128(v)
 	}
 	return false
 }
@@ -176,6 +188,96 @@ func rewriteValueAMD64latelower_OpAMD64SHRQ(v *Value) bool {
 		}
 		v.reset(OpAMD64SHRXQ)
 		v.AddArg2(x, y)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VBROADCASTSD256(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VBROADCASTSD256 (VMOVSDf2v x))
+	// result: (VBROADCASTSD256 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSDf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VBROADCASTSD256)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VBROADCASTSD512(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VBROADCASTSD512 (VMOVSDf2v x))
+	// result: (VBROADCASTSD512 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSDf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VBROADCASTSD512)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VBROADCASTSS128(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VBROADCASTSS128 (VMOVSSf2v x))
+	// result: (VBROADCASTSS128 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSSf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VBROADCASTSS128)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VBROADCASTSS256(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VBROADCASTSS256 (VMOVSSf2v x))
+	// result: (VBROADCASTSS256 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSSf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VBROADCASTSS256)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VBROADCASTSS512(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VBROADCASTSS512 (VMOVSSf2v x))
+	// result: (VBROADCASTSS512 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSSf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VBROADCASTSS512)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64VPBROADCASTQ128(v *Value) bool {
+	v_0 := v.Args[0]
+	// match: (VPBROADCASTQ128 (VMOVSDf2v x))
+	// result: (VPBROADCASTQ128 x)
+	for {
+		if v_0.Op != OpAMD64VMOVSDf2v {
+			break
+		}
+		x := v_0.Args[0]
+		v.reset(OpAMD64VPBROADCASTQ128)
+		v.AddArg(x)
 		return true
 	}
 	return false

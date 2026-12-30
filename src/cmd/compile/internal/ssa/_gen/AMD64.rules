@@ -1855,6 +1855,22 @@
 (VMOVSDf2v x:(MOVSDload [off] {sym} ptr mem)) && x.Uses == 1 && clobber(x) => @x.Block (VMOVSDload <v.Type> [off] {sym} ptr mem)
 (VMOVSSf2v x:(MOVSSload [off] {sym} ptr mem)) && x.Uses == 1 && clobber(x) => @x.Block (VMOVSSload <v.Type> [off] {sym} ptr mem)
 
+// Broadcast a scalar from memory. The input moves read exactly one
+// element, as do the memory forms of the unmasked broadcasts. Never
+// fold a masked broadcast here: an empty mask could suppress a fault.
+// The memory forms need no CPU features beyond the register forms.
+(VBROADCASTSS(128|256|512) l:(VMOVSSload [off] {sym} ptr mem)) && canMergeLoad(v, l) && clobber(l) =>
+    (VBROADCASTSS(128|256|512)load [off] {sym} ptr mem)
+(VBROADCASTSD(256|512) l:(VMOVSDload [off] {sym} ptr mem)) && canMergeLoad(v, l) && clobber(l) =>
+    (VBROADCASTSD(256|512)load [off] {sym} ptr mem)
+// A two-lane float64 broadcast uses the integer quadword instruction.
+(VPBROADCASTQ128 l:(VMOVSDload [off] {sym} ptr mem)) && canMergeLoad(v, l) && clobber(l) =>
+    (VPBROADCASTQ128load [off] {sym} ptr mem)
+(VPBROADCASTD(128|256|512) l:(VMOVDload [off] {sym} ptr mem)) && canMergeLoad(v, l) && clobber(l) =>
+    (VPBROADCASTD(128|256|512)load [off] {sym} ptr mem)
+(VPBROADCASTQ(128|256|512) l:(VMOVQload [off] {sym} ptr mem)) && canMergeLoad(v, l) && clobber(l) =>
+    (VPBROADCASTQ(128|256|512)load [off] {sym} ptr mem)
+
 (VMOVSDf2v x:(MOVSDconst [c] )) => (VMOVSDconst [c] )
 (VMOVSSf2v x:(MOVSSconst [c] )) => (VMOVSSconst [c] )
 
