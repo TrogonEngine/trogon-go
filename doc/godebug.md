@@ -154,6 +154,46 @@ for example,
 see the [runtime documentation](/pkg/runtime#hdr-Environment_Variables)
 and the [go command documentation](/cmd/go#hdr-Build_and_test_caching).
 
+### Go 1.28
+
+Go 1.28 moved P-384 and P-521 ahead of X25519 and P-256 in the TLS group preference order.
+By default, TLS 1.3 clients send key shares for X25519MLKEM768 and P-384 in
+the initial ClientHello, or just P-384 when post-quantum key exchanges are
+disabled. This applies even when the main module declares an older Go version.
+Setting [`tlsdemote256ecc=0`](/pkg/crypto/tls/#Config.CurvePreferences) restores
+the previous group order and key shares.
+This change was backported to Go 1.27.5.
+
+Go 1.28 changed
+[`net/http.FileServer`](/pkg/net/http#FileServer),
+[`net/http.FileServerFS`](/pkg/net/http#FileServerFS),
+[`net/http.ServeContent`](/pkg/net/http#ServeContent),
+[`net/http.ServeFile`](/pkg/net/http#ServeFile), and
+[`net/http.ServeFileFS`](/pkg/net/http#ServeFileFS) to
+limit the maximum number of ranges in a Range header.
+When the number of ranges in a header exceeds the new
+`httpservecontentmaxranges` setting, the header is ignored.
+The default value is `httpservecontentmaxranges=200`.
+Setting `httpservecontentmaxranges=0` disables the limit.
+To avoid denial of service attacks, this setting and default
+was backported to Go 1.27.2 and Go 1.26.9.
+
+Go 1.28 added new `tlskex` and `tlsauth` settings that control which key
+exchanges and which authentication algorithms [`crypto/tls`](/pkg/crypto/tls)
+allows, regardless of the [`crypto/tls.Config`](/pkg/crypto/tls#Config).
+Both settings default to `all`. An empty value uses
+the default for that setting. Setting `tlskex=all` or `tlsauth=all`
+applies no additional restriction to key exchange or authentication, respectively.
+Setting `tlskex=no256ecc` disables P-256 and X25519 key exchanges, except
+in post-quantum hybrids. Setting `tlsauth=no256ecc` disables P-256 and
+Ed25519 authentication keys.
+Setting `tlskex=pq` or `tlsauth=pq` only allows post-quantum algorithms,
+including hybrids, and disables TLS 1.2 and earlier.
+The `tlskex` setting also applies to Encrypted Client Hello.
+Any other value causes a panic at startup, as does `tlsauth=pq` when ML-DSA
+is not available: in Go 1.26, and with the v1.0.0 FIPS 140-3 module.
+These settings were backported to Go 1.26.12 and Go 1.27.5.
+
 ### Go 1.27
 
 Go 1.27 removed the `gotypesalias` setting, as noted in the [Go 1.22](#go-122) section.
@@ -199,7 +239,7 @@ We plan to remove this setting in Go 1.31.
 
 Go 1.26 added a new `httpcookiemaxnum` setting that controls the maximum number
 of cookies that net/http will accept when parsing HTTP headers. If the number of
-cookie in a header exceeds the number set in `httpcookiemaxnum`, cookie parsing
+cookies in a header exceeds the number set in `httpcookiemaxnum`, cookie parsing
 will fail early. The default value is `httpcookiemaxnum=3000`. Setting
 `httpcookiemaxnum=0` will allow the cookie parsing to accept an indefinite
 number of cookies. To avoid denial of service attacks, this setting and default
@@ -386,8 +426,7 @@ serial numbers that are negative. This change can be reverted with
 the [`x509negativeserial` setting](/pkg/crypto/x509/#ParseCertificate).
 
 Go 1.23 re-enabled support in html/template for ECMAScript 6 template literals by default.
-The [`jstmpllitinterp` setting](/pkg/html/template#hdr-Security_Model) no longer has
-any effect.
+The `jstmpllitinterp` setting no longer has any effect.
 
 Go 1.23 changed the default TLS cipher suites used by clients and servers when
 not explicitly configured, removing 3DES cipher suites. The default can be reverted

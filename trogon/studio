@@ -4,7 +4,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 repo="$root/trogon"
-rev=7e22dda1983d92a4753eb09b8fe2bd6ce8f132de
+rev=f33f862147ab3bc86bf8d068814a9f35f5c53b1c
 if ! git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null; then
     echo "Falta a revisão $rev no checkout da Trogon. Consulte trogon/README.md." >&2
     exit 1
