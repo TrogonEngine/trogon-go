@@ -10,7 +10,7 @@ go="$here/go"
 bench=false
 if (( $# )); then
     if [[ $1 != --bench || $# -gt 2 ]]; then
-        echo "Uso: $0 [--bench [diretório]]" >&2
+        echo "Usage: $0 [--bench [directory]]" >&2
         exit 2
     fi
     bench=true
@@ -20,22 +20,22 @@ fi
 runner=()
 if [[ -n ${TROGON_QEMU:-} || $(uname -s) != Linux || $(uname -m) != aarch64 ]]; then
     if $bench; then
-        echo 'O modo --bench requer Linux ARM64 nativo. Use o modo padrão para verificar com QEMU.' >&2
+        echo 'The --bench option requires native Linux ARM64. Use the default mode to verify under QEMU.' >&2
         exit 2
     fi
-    echo 'Execução linux/arm64 emulada'
+    echo 'Emulated linux/arm64 run'
     qemu=${TROGON_QEMU:-$(command -v qemu-aarch64 || command -v qemu-aarch64-static || true)}
     if [[ ! -x "$qemu" ]]; then
-        echo 'Indique um executável qemu-aarch64 em TROGON_QEMU ou use Linux arm64.' >&2
+        echo 'Set TROGON_QEMU to the qemu-aarch64 executable or run on Linux arm64.' >&2
         exit 1
     fi
     runner=("$(cd "$(dirname "$qemu")" && pwd -P)/$(basename "$qemu")")
     "${runner[@]}" -version
 elif [[ $("$go" env GOHOSTARCH) != arm64 ]]; then
-    echo 'Use um compilador ARM64 para execução direta.' >&2
+    echo 'Use an ARM64 compiler for native execution.' >&2
     exit 2
 else
-    echo 'Execução linux/arm64 nativa'
+    echo 'Native linux/arm64 run'
 fi
 
 out=$(mktemp -d "${TMPDIR:-/tmp}/trogon-arm64.XXXXXXXX")
@@ -81,7 +81,7 @@ for mode in 0 1; do
         }
     ' "$out/arrays.s"
     "${runner[@]}" "$out/arrays"
-    echo "Arredondamento linux/arm64 trogonnofma=1 trogonauto=$mode"
+    echo "Rounding linux/arm64 trogonnofma=1 trogonauto=$mode"
     GOEXPERIMENT='' "$go" -C "$src" build -o "$out/round" \
         "-gcflags=-d=trogonauto=$mode,trogonnofma=1,ssa/check/on" ./cmd/compile/internal/test/testdata/trogon/round.go
     "${runner[@]}" "$out/round"
@@ -109,7 +109,7 @@ fi
 echo 'SchedMetrics OK'
 "$go" -C "$src" test -c -tags=trogonruntime -o "$out/metrics.test" runtime/metrics
 (cd "$src/runtime/metrics" && "${runner[@]}" "$out/metrics.test" -test.v -test.timeout=2m)
-echo 'Verificação linux/arm64 concluída.'
+echo 'Linux ARM64 verification complete.'
 
 if $bench; then
     "$here/bench-vectors" "$@"

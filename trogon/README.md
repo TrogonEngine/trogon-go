@@ -1,80 +1,92 @@
-# Trogon Go compartilhado
+# Shared Trogon Go toolchain
 
-Fork da Trogon baseado no [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5), no commit de origem `f5502b774a978526436e7e00b1ddcdd37467d183`. O ramo padrão se chama `trogon`. O binário identifica a versão como `go1.27.5-trogon9`. A licença do Go está em [LICENSE](../LICENSE).
+Trogon maintains this fork of [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5) at upstream commit `f5502b774a978526436e7e00b1ddcdd37467d183`. Its default branch is `trogon`. The binary reports `go1.27.5-trogon9`. See [LICENSE](../LICENSE) for the Go license.
 
-## Uma base para o Studio e o Harbor
+## One checkout for Studio and Harbor
 
-O compilador SIMD, a rotina opcional do escalonador e a medição de blocos de memória do profiler ficam em um único checkout. A identificação `trogon9` distingue os binários desta revisão no cache do Go. O ramo continua sendo `trogon`. O comando `./forks/trogon-go/trogon/go env GOROOT` deve indicar este diretório.
+Set `TROGON_LIVE_SDK=1` for `harbor` or `dev-build` to exercise the sibling engine. Unset it to follow the game's SDK selection. See [measuring the Harbor walk](HARBOR_BENCHMARK.md) for repeatable runs, compiler comparisons and frame reports.
 
-## Compilar a árvore de desenvolvimento
+The SIMD compiler, optional scheduler behavior and profiler heap block measurements share one checkout on the `trogon` branch. The `trogon9` suffix distinguishes this revision's binaries in the Go cache. Run `./forks/trogon-go/trogon/go env GOROOT` to verify that it points to the fork root.
 
-A partir da raiz que contém `forks/`, `harbor/` e `trogon/`, execute
+## Use the fork with the go command
+
+On this machine, `~/.local/bin/go` selects the wrapper in this checkout for commands inside TrogonEngine, including `go -C`. Outside the workspace it runs `/usr/local/bin/go`. The system installation stays unchanged. In an existing shell, run `rehash` in zsh or `hash -r` in bash if needed. If your IDE uses an absolute Go path, point it to `forks/trogon-go/trogon/go` using the full path.
+
+From the TrogonEngine root, run `./forks/trogon-go/trogon/verify-local` to check the compiler and package sources. For initial setup, run `./forks/trogon-go/trogon/install-go`. The installer preserves existing commands. The generated selector stores absolute paths. To disable it, rename only the file whose second line is `# Trogon workspace Go selector`.
+
+Run `./forks/trogon-go/trogon/local-modules` to configure the development `go.work` files. GPU, audio and platform resolve to `forks/gpu`, `forks/audio` and `forks/platform`. Integration was verified at revisions `a3128e3e6c80`, `025898fd44f2` and `cede00e0428f`, respectively. Local edits take effect without publishing a version. The lint and authoring tools keep their own dependencies. The `gogpu` checkout provides the platform module when building that checkout. Harbor's main program uses GPU and platform. Its Studio uses all three modules.
+
+The `go.mod` files retain distribution versions. Use `GOWORK=off` for a single command to check published dependencies. This also disables the SDK selected by Harbor's workspace. Studio builds honor an explicit `TROGON_GO` path first.
+
+## Build the development tree
+
+Run this command from the root containing `forks/`, `harbor/` and `trogon/`.
 
 ```sh
 ./forks/trogon-go/trogon/dev-build
 ```
 
-O comando cria um diretório novo em `output/trogon-go/` com Studio, Harbor, ponte MCP e `toolchain.txt`. A última linha mostra como abrir o Studio com `TROGON_GO` apontando para este fork. Assim os processos de desenvolvimento usam o mesmo compilador. Esse caminho usa os fontes locais e preserva os resultados de compilações anteriores.
+The command creates a new directory under `output/trogon-go/` with Studio, Harbor, the MCP bridge and `toolchain.txt`. The last line shows how to launch Studio with `TROGON_GO` pointing to the fork so development processes use the same compiler. The build uses local sources and preserves previous packages.
 
-Para compilar apenas um programa enquanto outro agente edita o restante do workspace, defina `TROGON_TARGET` como `studio`, `harbor` ou `mcp-bridge`. O padrão `all` gera os três. Por exemplo, `TROGON_TARGET=studio ./forks/trogon-go/trogon/dev-build` ignora o código do Harbor e da ponte que o Studio não importa.
+To build one program while another agent edits the rest of the workspace, set `TROGON_TARGET` to `studio`, `harbor` or `mcp-bridge`. The default, `all`, builds all three. For example, `TROGON_TARGET=studio ./forks/trogon-go/trogon/dev-build` skips Harbor and bridge code that Studio does not import.
 
-Os pacotes com o Harbor incluem a cena em `assets/harbor.stage.json`. Em builds locais, o script executa `harbor -check-stage` para validar a cena sem abrir uma janela. Mantenha a pasta `assets` junto ao executável ao mover o pacote.
+Harbor packages include the scene in `assets/harbor.stage.json`. For native builds, the script runs `harbor -check-stage` to validate it without opening a window. Keep the `assets` directory next to the executable when moving a package.
 
-O [workspace de desenvolvimento](dev.work) reúne os dois módulos locais. Uma única chamada a `go build` compila Studio, Harbor e a ponte MCP com as mesmas opções e tags `agentapi,trogonruntime`. Assim os três executáveis compartilham a compilação do runtime e dos pacotes da engine. A ponte continua sendo um processo externo.
+The [development workspace](dev.work) includes both local modules. When `harbor/go.work` exists, the script builds the game separately to respect its selected SDK. Studio and the MCP bridge keep using the local engine. Without that file, all three programs share one `go build` invocation. Both paths use the same fork, options and `agentapi,trogonruntime` tags.
 
-No jogo independente, compile com as mesmas tags para consultar o runtime pelo MCP. A tag `trogonruntime` acrescenta dois contadores por goroutine e registra a quantidade e os bytes solicitados ao heap. Use a diferença entre duas leituras de `runtime.TrogonAllocations()` na mesma goroutine. Para medir o custo de produção, compile novamente sem essa tag.
+Build a standalone game with those tags to query the runtime through MCP. The `trogonruntime` tag adds two counters per goroutine to track allocation counts and bytes requested from the heap. Measure the difference between two calls to `runtime.TrogonAllocations()` on the same goroutine. Rebuild without the tag to measure production cost.
 
-A tag também habilita `runtime.TrogonSweepIdle`. O limitador oferece parte da folga do frame à varredura de páginas já pendente. A rotina verifica o prazo entre blocos de memória e trabalha em até 32 blocos ou 250 µs por chamada. A marcação e o início dos ciclos continuam a cargo do GC do Go.
+The tag also enables `runtime.TrogonSweepIdle`. The frame limiter uses part of the spare frame time to sweep pending pages. The routine checks its deadline between blocks and limits each call to 32 blocks or 250 µs. Go's garbage collector controls marking and starts collection cycles.
 
-No MCP, leia `go_runtime` no relatório de sistemas ou frames. Nos relatórios de objetos esse campo fica em `game_process` ou `studio_process`. O parâmetro `sort=allocated` ordena sistemas ou objetos pelo total de bytes alocados. Para objetos, colete primeiro uma amostra com `sample_ticks`. Os resultados do sistema já incluem as alocações dos handlers executados na mesma goroutine.
+In MCP system and frame reports, read `go_runtime`. Object reports include this field under `game_process` or `studio_process`. Use `sort=allocated` to sort systems or objects by total allocated bytes. For objects, collect a sample with `sample_ticks` first. System totals include allocations by handlers on the same goroutine.
 
-O Studio grava perfis de CPU ao iniciar com `-train-pgo DIRETÓRIO` e usa o arquivo escolhido com `-game-pgo ARQUIVO`. Durante Play, a opção `-preview-functions DIRETÓRIO` permite substituir funções isoladas do exemplo `trogon/examples/livego`. Cada função usa um processo Go próprio. O estado permanece no jogo e o host valida o primeiro resultado da nova função antes da troca. Consulte `trogon/editor/docs/live-go.md` no repositório da engine.
+Studio records CPU profiles with `-train-pgo DIRECTORY` and applies a selected profile with `-game-pgo FILE`. During Play, `-preview-functions DIRECTORY` allows individual functions in `trogon/examples/livego` to be replaced. Each function runs in a separate Go process. The game retains state and the host validates the first result before switching to the new function. See `trogon/editor/docs/live-go.md` in the engine repository.
 
-## Reduzir o tempo de recompilação
+## Reduce rebuild time
 
-O `dev-build` habilita `-trogonlinkcache` para guardar também os executáveis no cache local do Go. Ao montar outro pacote, o Go copia os resultados válidos para o novo diretório. Uma alteração no Studio só exige refazer os executáveis que dependem dela. Cada cópia pode ser modificada sem alterar o cache ou pacotes anteriores.
+The `dev-build` script enables `-trogonlinkcache` to cache executables in the local Go cache. When building another package, Go copies valid results to the new directory. A Studio edit rebuilds only executables that depend on it. Editing a copy leaves the cache and earlier packages intact.
 
-Para testar uma alteração sem gerar informações de depuração DWARF, execute
+For a test build without DWARF debug information, run the following command.
 
 ```sh
 TROGON_FAST=1 TROGON_TARGET=studio ./forks/trogon-go/trogon/dev-build
 ```
 
-O modo rápido usa `-ldflags=-w`. Ele mantém os símbolos e as pilhas de chamadas do Go. Para inspecionar variáveis ou usar pontos de parada no Delve, volte ao padrão `TROGON_FAST=0`. Os dois modos compartilham os pacotes compilados e guardam executáveis separados. O comando de abertura impresso pelo modo rápido passa as opções para o Play. O parâmetro `-trogonlinkcache` desse comando exige o fork.
+Fast mode uses `-ldflags=-w` and retains Go symbols and stack traces. Return to the default `TROGON_FAST=0` for variable inspection and breakpoints in Delve. Both modes share compiled packages and cache separate executables. The launch command printed in fast mode passes these options to Play. Its `-trogonlinkcache` flag requires the fork.
 
-Em outros projetos, adicione `-trogonlinkcache` à chamada de `go build` para ativar o recurso. A opção usa os mesmos identificadores de compilação e ligação do Go. O cache adicional é restrito a executáveis Go com o compilador `gc`, cgo desligado, sem bibliotecas Go compartilhadas ou `-toolexec` personalizado. O único argumento aceito em `-ldflags` para esse cache é `-w` sozinho. A opção `-a` força a recompilação.
+In other projects, add `-trogonlinkcache` to `go build`. It reuses Go's build and link IDs. Executable caching requires the `gc` compiler, cgo disabled, no shared Go libraries and no custom `-toolexec`. If you specify `-ldflags`, the only supported argument for this cache is `-w` alone. Use `-a` to force a rebuild.
 
-No Linux, o Go tenta clonar executáveis de pelo menos 1 MiB antes de gravá-los no cache. Isso exige que o arquivo temporário e o cache estejam em um sistema de arquivos compatível com cópia na escrita. Se a clonagem falhar, o Go usa a cópia convencional. Na ausência de `TMPDIR` e `GOTMPDIR` explícitos, o `dev-build` usa a pasta do pacote como diretório temporário no Linux quando o cache de executáveis está ativo.
+On Linux, Go tries to clone executables of at least 1 MiB before caching them. The temporary file and cache must share a filesystem that supports copy-on-write. Go falls back to a regular copy if cloning fails. With executable caching enabled on Linux, `dev-build` uses the package directory for temporary files unless you set `TMPDIR` or `GOTMPDIR`.
 
-O cache ocupa espaço proporcional aos executáveis distintos até a limpeza normal do Go. Para omitir essa etapa em uma compilação avulsa, execute `TROGON_LINKCACHE=0 ./forks/trogon-go/trogon/dev-build`. A pasta `output/` continua recebendo um pacote independente por execução.
+Cache usage grows with the number and size of distinct executables until Go performs its normal cleanup. To skip executable caching for one build, run `TROGON_LINKCACHE=0 ./forks/trogon-go/trogon/dev-build`. Each run still creates an independent package under `output/`.
 
-O [bench-build](bench-build) requer Python 3. Ele mede uma compilação completa, três recompilações sem mudanças e uma edição isolada. A opção `--compare` alterna os dois modos em seis edições distintas. O primeiro modo começa com cache vazio, e o segundo aproveita os pacotes do primeiro. Compare as medianas das edições. O script usa um cache temporário, confere os binários fora do intervalo medido e simula as edições com `-overlay`, preservando os fontes e os pacotes de `output/`.
+The [bench-build script](bench-build) requires Python 3. It measures a full build, three unchanged rebuilds and one isolated edit. With `--compare`, it alternates the two modes over six distinct edits. The first mode starts with an empty cache. The second reuses the first mode's packages. Compare the median edit times. The script uses a temporary cache, checks binaries outside the timed interval and simulates edits with `-overlay`, preserving the sources and previous `output/` packages.
 
 ```sh
 TROGON_TARGET=studio ./forks/trogon-go/trogon/bench-build --compare
 ```
 
-## Ferramentas opcionais no Linux
+## Optional Linux tools
 
-O build nativo inclui `trogon_rayquery` no Studio e no Harbor. O comando de abertura impresso pelo script define `GOFLAGS` e os caminhos dos dois auxiliares apenas para essa execução. Assim o Play, que compila o jogo em outra pasta, recebe as mesmas tags. Se você já usa `GOFLAGS`, combine as opções e mantenha uma única lista em `-tags`. O projeto e o dispositivo precisam habilitar as consultas de raios por hardware. O build de distribuição tem suas próprias tags.
+The native tools build enables `trogon_rayquery` in Studio and Harbor. The launch command printed by the script sets `GOFLAGS` and both helper paths for that invocation so Play can compile the game in another directory with the same tags. If you already use `GOFLAGS`, combine the options into a single `-tags` list. The project and device must enable hardware ray queries. Distribution builds use their own tags.
 
-Execute `TROGON_NATIVE_TOOLS=1 ./forks/trogon-go/trogon/dev-build` para incluir a prévia de malhas em Vulkan e o decodificador GStreamer. É preciso ter um compilador C, pkg-config, os cabeçalhos de Vulkan e os pacotes de desenvolvimento de GStreamer App e Video. Os executáveis Go continuam com `CGO_ENABLED=0`. Mantenha `trogon-meshshader` e `trogon-gstreamer` ao lado do Studio e do jogo. As bibliotecas e os plugins de mídia necessários também precisam estar disponíveis na máquina de destino.
+Run `TROGON_NATIVE_TOOLS=1 ./forks/trogon-go/trogon/dev-build` to include the Vulkan mesh preview and the GStreamer decoder. This requires a C compiler, pkg-config, Vulkan headers and the GStreamer App and Video development packages. Go executables still use `CGO_ENABLED=0`. Keep `trogon-meshshader` and `trogon-gstreamer` next to Studio and the game. The target machine also needs the required libraries and media plugins.
 
-Para executar os testes de vetores, compilador e runtime em ARM64 ou no emulador QEMU, veja [Verificação ARM64](ARM64.md).
+See [ARM64 verification](ARM64.md) for vector, compiler and runtime tests on ARM64 hardware or under QEMU.
 
-## Compilar o Studio com o profiler da revisão fixa
+## Build Studio with the pinned profiler revision
 
-Na raiz que contém o diretório `forks/`, execute
+Run the following command from the workspace root containing `forks/`.
 
 ```sh
 ./forks/trogon-go/trogon/studio
 ```
 
-O [lançador do Studio](studio) gera o Studio, player, ponte MCP e a calibração em `output/trogon-go/studio/`. O primeiro argumento pode indicar outro diretório de saída. Ele usa o mesmo Go do Harbor. O código do profiler utiliza [TrogonBlockFor](../src/runtime/trogon_heap.go) para identificar blocos de alocação entre referências vivas de uma mesma captura. Cada bloco pode incluir arredondamento e metadados. Os identificadores só valem durante aquela captura.
+The [Studio launcher](studio) builds Studio, the player, the MCP bridge and calibration tools under `output/trogon-go/studio/`. Its first argument can select another output directory. It uses the same Go as Harbor. The profiler calls [TrogonBlockFor](../src/runtime/trogon_heap.go) to identify allocation blocks among live references in one snapshot. Each block can include rounding overhead and metadata. Block IDs are valid only within that snapshot.
 
-O lançador exporta a [revisão da engine com suporte ao profiler](https://github.com/TrogonEngine/trogon/commit/f33f862147ab3bc86bf8d068814a9f35f5c53b1c) para uma pasta temporária e executa o script de compilação da própria engine. Assim a integração do Studio, o player, os testes e a calibração têm uma única origem. A árvore de desenvolvimento e o Go instalado permanecem intactos.
+The launcher exports the [engine revision with profiler support](https://github.com/TrogonEngine/trogon/commit/f33f862147ab3bc86bf8d068814a9f35f5c53b1c) to a temporary directory and runs the engine's own build script. Studio integration, the player, tests and calibration all come from that revision. The development tree and system Go installation stay intact.
 
-Para preparar um workspace novo, execute a partir da pasta que conterá os repositórios
+To set up a new workspace, run these commands in the directory that will contain the repositories.
 
 ```sh
 git clone --branch trogon https://github.com/TrogonEngine/trogon-go.git forks/trogon-go
@@ -84,11 +96,11 @@ git -C trogon fetch origin f33f862147ab3bc86bf8d068814a9f35f5c53b1c
 ./forks/trogon-go/trogon/studio
 ```
 
-Para compilar a versão de trabalho da engine com as mesmas extensões, execute `./trogon/tools/forks/go/studio.sh` a partir da raiz do workspace em uma revisão que contenha o script.
+To build the working engine tree with the same extensions, run `./trogon/tools/forks/go/studio.sh` from the workspace root on a revision that includes the script.
 
-## Usar no Harbor
+## Run Harbor
 
-A partir do diretório que contém `forks/`, `harbor/` e `trogon/`, no Linux amd64, execute
+On Linux amd64, run these commands from the directory containing `forks/`, `harbor/` and `trogon/`.
 
 ```sh
 ./forks/trogon-go/trogon/go version
@@ -96,9 +108,9 @@ A partir do diretório que contém `forks/`, `harbor/` e `trogon/`, no Linux amd
 ./forks/trogon-go/trogon/harbor
 ```
 
-O lançador compila os fontes locais do jogo e da engine, usando um [workspace próprio](harbor.work). O passeio usa Vulkan, 1920 × 1080, TAA, qualidade alta, limite de 72 FPS e ajuste adaptativo desativado. É possível passar opções adicionais ao Harbor. O limite de FPS não garante a duração de cada quadro.
+The launcher respects the SDK specified in `harbor/go.work` when present. Otherwise the [fork workspace](harbor.work) selects the local engine. The walk uses Vulkan, 1920 × 1080, TAA, high quality, a 72 FPS cap and adaptive quality disabled. You can pass additional options to Harbor. The cap sets an upper limit on FPS. Individual frames can take longer.
 
-O comando `trogon/go` usa o compilador deste diretório, fixa `CGO_ENABLED=0` e ativa `GOEXPERIMENT=simd` se a variável estiver ausente. Essas escolhas duram apenas o comando. Para voltar ao Go do sistema, use `go` normalmente. Para isolar os recursos do fork, execute
+The `trogon/go` wrapper uses the compiler from this checkout, sets `CGO_ENABLED=0` and enables `GOEXPERIMENT=simd` when the variable is unset. These choices apply only to that invocation. If the workspace selector is installed, invoke `/usr/local/bin/go` directly for the system compiler. To isolate fork features, use these commands.
 
 ```sh
 TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
@@ -106,46 +118,63 @@ GOEXPERIMENT='' TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
 ./forks/trogon-go/trogon/go -C trogon test ./core/vec ./physics/cloth
 ```
 
-## Alterações do compilador
+## Sort graphics resource indices
 
-* O backend AMD64 combina a leitura de um escalar e sua replicação por todas as posições de um vetor SIMD. Ele conserva a largura do acesso e só faz a fusão quando o compilador pode mover a leitura com segurança. As regras excluem operações mascaradas.
-* Ao replicar um `float32` ou `float64` que já está num registrador XMM, a instrução lê apenas a parte baixa. A etapa final de redução elimina a cópia que zerava as demais posições.
-* A opção experimental `-d=trogonvec=1` eleva de 80 para 120 o orçamento normal de inlining das funções que recebem ou retornam vetores de dois a quatro floats ou matrizes 3×3 e 4×4 por valor. A opção vem desligada no compilador. O lançador a habilita apenas em `github.com/trogonengine/trogon/physics/cloth`. Use `TROGON_VEC=0` para desligá-la no lançador.
+At the end of a render pass, the backend sorts indices of active buffers and textures. Run these commands to measure the fork's index sorting optimization.
 
-* Com `-pgo=perfil.pprof` e `-d=trogonvec=2`, o compilador conserva o orçamento normal nos caminhos frios e limita o orçamento de inlining dos pontos quentes de vetores e matrizes a quatro vezes o normal.
-* `-d=trogonauto=1` otimiza laços sobre arrays locais de 2 a 16 elementos, com até quatro somas, subtrações ou multiplicações por elemento. Em amd64 e arm64, o passe processa grupos de quatro `float32` ou dois `float64` e gera operações escalares para os elementos restantes. Uma matriz 3×3 de `float32` usa dois grupos e uma operação escalar por etapa. Um vetor de três componentes usa três operações escalares sem laço. Em amd64, as cópias de argumentos e resultados desses arrays na pilha seguem as mesmas larguras. Fatias, índices deslocados e laços com efeitos adicionais seguem o caminho normal.
-* Em amd64, `-d=trogonauto=1` também carrega os bits de `float32` e `float64` diretamente em registradores inteiros quando a única operação sobre a leitura é obter os bits. Isso reduz o trabalho das comparações de poses e colisores. O sinal de zero e os bits de NaN são preservados.
-* O passe replica um peso constante ou recebido em registrador uma vez para todos os grupos. A expressão `float32(a[i]*u) + float32(b[i]*v)` mantém os dois arredondamentos explícitos. Por padrão, o backend decide se pode fundir uma multiplicação e uma soma sem conversão intermediária.
-* A biblioteca `core/vec` usa SIMD explícito em operações como `TransformDirections`, que aplica uma matriz 3×3 a vários vetores. Para comparar o passe automático sem a engine, rode `./trogon/bench-vectors --compiler-only` na raiz deste fork. A [integração contínua](../.github/workflows/trogon-go.yml) compila o fork, testa o compilador e o runtime e guarda as medições nativas de Linux amd64 e arm64 por 14 dias.
+```sh
+TROGON_INDICES=1 ./forks/trogon-go/trogon/harbor
+TROGON_INDICES=1 ./forks/trogon-go/trogon/dev-build
+./forks/trogon-go/trogon/go -C src test -tags=trogonindices slices
+```
 
-Para restringir os experimentos ao código da Trogon, use `-gcflags='github.com/trogonengine/...=-d=trogonauto=1,trogonvec=1'` com `go build`. O lançador do Harbor aceita `TROGON_AUTO=1` e `TROGON_RUNTIME=1` separadamente.
+Both launchers accept `TROGON_INDICES=0` (default) and `1`. Enabling it applies the `trogonindices` tag to the entire build. You can combine it with `TROGON_RUNTIME=1` in Harbor.
 
-## Controlar o arredondamento em simulações
+With this tag, `slices.Sort` tries to represent 32 to 1024 distinct indices in the range 0 to 1023 with a local 128-byte mask. The fast path supports `uint32` and types with that underlying type. It writes to the slice only after validating every index. Duplicates, out-of-range values, other slice lengths and other types use Go's usual sort. The option leaves `SortFunc` and `SortStableFunc` unchanged.
 
-Em uma atualização de velocidade como `v - g*dt`, o arredondamento do produto pode mudar o instante em que o personagem toca o chão. Use `-d=trogonnofma=1` para impedir a fusão implícita e arredondar o produto antes da soma ou subtração. Chamadas explícitas a `math.FMA` continuam com um único arredondamento. Com essa opção, `trogonauto` também pode vetorizar expressões como `a[i]*u + b[i]*v`.
+## Compiler changes
 
-Para ativar a opção nos pacotes `github.com/trogonengine/...` do Studio e do Harbor, execute a partir da raiz do workspace.
+* Try `TROGON_MATRIX=1 ./forks/trogon-go/trogon/harbor` to enable `-d=trogonmatrix=1` in `github.com/go-gl/mathgl/mgl32`. The same option works with `dev-build`. The AMD64 backend recognizes fully unrolled four-row matrix products and converts them into SIMD operations by column. The pass defaults to off because the isolated multiplication speedup has yet to improve Harbor frame times under load. See [developing and verifying fast paths](FAST_PATHS.md).
+* The AMD64 backend combines a scalar load and a broadcast to all SIMD lanes. It preserves the access width and fuses operations only when the compiler can safely move the load. The rules exclude masked operations.
+* When broadcasting a `float32` or `float64` already in an XMM register, the instruction reads only the low lane. Late lowering removes the copy that zeroed the other lanes.
+* The `harbor` and `dev-build` launchers enable `-d=trogonlanes=1` in `physics/cloth`. On 64-bit machines, the compiler decomposes local array copies of two to four floats and reuses computed components when reading constant indices. The default search stops at a possible write or a control flow join. Set `TROGON_LANES=2` to [reuse component values across branches](FAST_PATHS.md#vector-components-across-branches). Set `TROGON_LANES=0` for the baseline with the same inlining budget.
+* On amd64, `-d=trogonabs=1` keeps `float32(math.Abs(float64(x)))` in XMM registers when `x` is already a `float32`. Adding zero preserves the conversions' handling of signaling NaNs. `ANDPS` clears the sign. Set `TROGON_RENDER_FAST=1` in `harbor` or `dev-build` to enable this rule and `trogonlanes` in `render`. They improved the shadow box intersection test. Measurements during the CPU-saturated walk were inconclusive, so the rules remain off by default in `render`. With `TROGON_LANES=0`, only the absolute value rule applies there. In the `harbor` launcher, `TROGON_VEC=0` disables both package-specific overrides.
+* The experimental `-d=trogonvec=1` option raises the normal inlining budget from 80 to 120 for functions that accept or return vectors of two to four floats or 3×3 and 4×4 matrices by value. The compiler defaults to off. The Harbor launcher enables it only for `github.com/trogonengine/trogon/physics/cloth`. Use `TROGON_VEC=0` to disable it in that launcher.
+
+* With `-pgo=profile.pprof` and `-d=trogonvec=2`, the compiler keeps the normal budget on cold paths and caps the inlining budget for hot vector and matrix code at four times the normal value.
+* `-d=trogonauto=1` optimizes loops over local arrays of 2 to 16 elements with up to four additions, subtractions or multiplications per element. On amd64 and arm64, the pass processes groups of four `float32` or two `float64` values and emits scalar operations for the remainder. A 3×3 `float32` matrix uses two groups and one scalar operation per step. A three-component vector uses three scalar operations without a loop. On amd64, stack copies of those array arguments and results use the same widths. Slices, shifted indices and loops with additional effects retain the normal path.
+* On amd64, `-d=trogonauto=1` also loads `float32` and `float64` bits directly into integer registers when the only use of the load is to extract those bits. This reduces work in pose and collider comparisons and preserves signed zero and NaN bits.
+* The pass broadcasts a constant or register weight once for all groups. The expression `float32(a[i]*u) + float32(b[i]*v)` retains both explicit roundings. By default the backend decides whether to fuse multiplication and addition when there is no intermediate conversion.
+* The `core/vec` library uses explicit SIMD for operations such as `TransformDirections`, which applies a 3×3 matrix to multiple vectors. To compare the automatic pass independently of the engine, run `./trogon/bench-vectors --compiler-only` from the fork root. [Continuous integration](../.github/workflows/trogon-go.yml) builds the fork, tests the compiler and runtime, and keeps native Linux amd64 and arm64 measurements for 14 days.
+
+To restrict experiments to Trogon packages, pass `-gcflags='github.com/trogonengine/...=-d=trogonauto=1,trogonvec=1'` to `go build`. The Harbor launcher accepts `TROGON_AUTO=1` and `TROGON_RUNTIME=1` independently.
+
+## Control simulation rounding
+
+In a velocity update such as `v - g*dt`, rounding the product can change the instant a character hits the ground. Use `-d=trogonnofma=1` to prevent implicit fusion and round the product before addition or subtraction. Explicit calls to `math.FMA` retain a single rounding. This option also lets `trogonauto` vectorize expressions such as `a[i]*u + b[i]*v`.
+
+To enable the option for Studio and Harbor packages under `github.com/trogonengine/...`, run these commands from the workspace root.
 
 ```sh
 TROGON_NOFMA=1 ./forks/trogon-go/trogon/dev-build
 TROGON_NOFMA=1 TROGON_AUTO=1 ./forks/trogon-go/trogon/harbor
 ```
 
-Os lançadores deixam a opção desligada por padrão. Use o comando impresso por `dev-build` para que o Play receba as mesmas opções da engine. Para incluir também a lógica do jogo em outro módulo, acrescente uma opção como `-gcflags='mygame/...=-d=trogonnofma=1'` à compilação. A opção afeta apenas os pacotes selecionados e controla uma fonte de variação entre CPUs. Continue verificando as gravações nas arquiteturas de destino.
+Both launchers leave this option off by default. Use the command printed by `dev-build` to give Play the same engine options. To cover game logic in another module, add a flag such as `-gcflags='mygame/...=-d=trogonnofma=1'` to the build. The option affects only the selected packages and controls one source of variation across CPUs. Keep verifying replays on each target architecture.
 
-## Testar o escalonador experimental
+## Test the experimental scheduler
 
-Para usar a entrega direta no Harbor, execute na raiz que contém `forks/`
+To use direct handoff in Harbor, run this command from the root containing `forks/`.
 
 ```sh
 TROGON_LOCKED=1 ./forks/trogon-go/trogon/harbor
 ```
 
-Com `TROGON_LOCKED=2`, o modo adaptativo deixa o último processador Go ocioso disponível se houver trabalho concorrente. O lançador passa o modo selecionado em `GODEBUG` somente ao jogo. É possível comparar o mesmo executável compilado pelo fork com `GODEBUG=trogonlocked=0` e `GODEBUG=trogonlocked=1`. Essa opção é lida ao iniciar o processo e fica desligada por padrão.
+With `TROGON_LOCKED=2`, adaptive mode keeps the last idle Go processor available when other work competes for it. The launcher passes the selected mode through `GODEBUG` only to the game. Compare the same fork-built executable with `GODEBUG=trogonlocked=0` and `GODEBUG=trogonlocked=1`. The runtime reads the option at startup. It defaults to off.
 
-Para goroutines que usaram `runtime.LockOSThread` e esperam por um canal, uma seleção ou `time.Sleep`, o runtime pode entregar um processador Go ocioso diretamente à thread estacionada. A thread marca a própria entrada e saída da espera. Quando a thread ainda está em transição, falta um processador disponível ou o runtime está parando o programa, o caminho normal continua valendo. O recurso não altera a afinidade de CPU, a prioridade do processo, o escalonamento de `Gosched` ou a resolução de temporizadores do Linux.
+For goroutines pinned with `runtime.LockOSThread` and waiting on a channel, a select statement or `time.Sleep`, the runtime can hand an idle Go processor directly to the parked thread. The thread records when it enters and leaves the wait. The normal path applies while the thread is in transition, when all processors are busy or when the runtime is stopping the world. This feature leaves CPU affinity, process priority, `Gosched` scheduling and Linux timer resolution unchanged.
 
-Os testes de troca de mensagens usam bloqueios aninhados, temporizadores, coleta de lixo e alterações de `GOMAXPROCS`. Para medir o custo de uma ida e volta entre duas threads, na raiz do fork use
+The message passing tests exercise nested locks, timers, garbage collection and changes to `GOMAXPROCS`. Measure the round trip between two threads from the fork root.
 
 ```sh
 ./trogon/go -C src test -count=1 -run '^TestTrogon(Heap|Locked)$' runtime
@@ -153,9 +182,9 @@ GODEBUG=trogonlocked=0 ./trogon/go -C src test -cpu=4 -run '^$' -bench '^Benchma
 GODEBUG=trogonlocked=1 ./trogon/go -C src test -cpu=4 -run '^$' -bench '^BenchmarkTrogonLocked$' runtime
 ```
 
-## Reconstruir e testar
+## Rebuild and test
 
-O executável compilado fica em `bin/go` dentro deste checkout. Para reconstruí-lo é necessário outro Go compatível no PATH ou indicado em `GOROOT_BOOTSTRAP`. Em uma cópia nova, comece por `./trogon/build.bash`. Para mudar as regras, edite os arquivos em `src/cmd/compile/internal/ssa/_gen`, depois regenere os arquivos Go e reconstrua o compilador.
+The compiler lives in `bin/go` inside this checkout. Rebuilding requires another compatible Go installation on `PATH` or in `GOROOT_BOOTSTRAP`. Start a fresh checkout with `./trogon/build.bash`. To change rewrite rules, edit the files under `src/cmd/compile/internal/ssa/_gen`, regenerate the Go files and rebuild the compiler.
 
 ```sh
 cd forks/trogon-go
@@ -168,4 +197,18 @@ GOEXPERIMENT='' ./trogon/go -C src generate cmd/compile/internal/ssa
 ./trogon/go -C src test -count=1 -short simd/archsimd
 ```
 
-Ao comparar revisões experimentais com a mesma string de versão, use um `GOCACHE` distinto para cada revisão. O cache pode reutilizar código compilado antes da alteração. Para distribuir outra compilação do fork, mude também a identificação em `VERSION`.
+Use a separate `GOCACHE` for each experimental revision when the version strings are identical. The cache can reuse code compiled before your change. Update the identifier in `VERSION` before distributing another build of the fork.
+
+## GC mark assists on render threads
+
+To try the fork's GC policy, launch a program built by this fork with `GODEBUG=trogongc=1`. The runtime reads the setting at startup. The default is `0`. Only `1` enables the policy.
+
+When a goroutine pinned with `runtime.LockOSThread` must assist marking, the runtime normally requests at least 64 KiB of work in advance. With this option enabled and less than 64 KiB of background mark credit available, the minimum drops to 8 KiB. The goroutine still pays its full marking debt. The policy preserves `GOGC`, `GOMEMLIMIT`, write barriers and the sweeping algorithm.
+
+The cumulative `/gc/trogon/short-assists:events` counter in `runtime/metrics` records requests with a reduced minimum. Existing credit may satisfy some of them. Compare `/cpu/classes/gc/mark/assist:cpu-seconds` and `/sched/pauses/total/gc:seconds` as well. Only workloads that take this path can benefit directly. Smaller requests can increase the number of assists.
+
+Run this command from the fork root to check both pinned and unpinned threads.
+
+```sh
+./trogon/go test -count=1 -run '^Test(TrogonGC|ReadMetricsConsistency|MemoryLimit|MemoryLimitNoGCPercent)$' runtime
+```

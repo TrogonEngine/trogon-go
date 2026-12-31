@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Verify what the user's go command actually selects, including transitive dependencies.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+cd "$root"
+expected=$(cd "$here/.." && pwd -P)
+check() {
+    local repo=$1 pkg=$2 got deps name
+    shift 2
+    [[ -d "$repo" ]] || return 0
+    got=$(go -C "$repo" env GOROOT)
+    if [[ "$got" != "$expected" ]]; then
+        echo "$repo: GOROOT=$got, expected $expected" >&2
+        return 1
+    fi
+    printf '%-18s %s' "$repo" "$(go -C "$repo" env GOVERSION)"
+    [[ "$pkg" != - ]] || { echo; return; }
+    deps=$(go -C "$repo" list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}' "$pkg" | sort -u)
+    for name in "$@"; do
+        if ! grep -Fxq "github.com/trogonengine/$name $root/forks/$name" <<<"$deps"; then
+            echo " missing local $name" >&2
+            return 1
+        fi
+        printf '  %s' "$name"
+    done
+    echo
+}
+check trogon ./editor/cmd/studio gpu audio platform
+check harbor . gpu platform
+check harbor/studio . gpu audio platform
+check ui ./... gpu platform
+check canopy-flight . gpu platform
+check waterworks ./cmd/game gpu audio platform
+check village ./... gpu audio platform
+check gogpu . gpu
+check forks/platform . gpu platform
+check forks/gpu . gpu
+check forks/audio . audio
+for repo in docs ui/style ui/tools trogon/tools/author trogon/tools/lint forks/shader forks/goffi; do
+    check "$repo" -
+done

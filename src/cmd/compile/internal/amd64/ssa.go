@@ -279,7 +279,7 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		ssa.OpAMD64ADDSS, ssa.OpAMD64ADDSD, ssa.OpAMD64SUBSS, ssa.OpAMD64SUBSD,
 		ssa.OpAMD64MULSS, ssa.OpAMD64MULSD, ssa.OpAMD64DIVSS, ssa.OpAMD64DIVSD,
 		ssa.OpAMD64MINSS, ssa.OpAMD64MINSD,
-		ssa.OpAMD64POR, ssa.OpAMD64PXOR,
+		ssa.OpAMD64POR, ssa.OpAMD64PXOR, ssa.OpAMD64ANDPS,
 		ssa.OpAMD64BTSL, ssa.OpAMD64BTSQ,
 		ssa.OpAMD64BTCL, ssa.OpAMD64BTCQ,
 		ssa.OpAMD64BTRL, ssa.OpAMD64BTRQ,
@@ -289,11 +289,12 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 
 	case ssa.OpAMD64PSHUFLW, ssa.OpAMD64PSHUFD:
 		p := s.Prog(v.Op.Asm())
-		imm := v.AuxInt
-		if imm < 0 || imm > 255 {
+		// SSA sign-extends both Int8 and UInt8 immediates. The assembler
+		// wants the unsigned encoding, including PSHUFD masks 0xaa and 0xff.
+		if v.AuxInt != int64(int8(v.AuxInt)) {
 			v.Fatalf("Invalid source selection immediate")
 		}
-		p.From.Offset = imm
+		p.From.Offset = int64(uint8(v.AuxInt))
 		p.From.Type = obj.TYPE_CONST
 		p.AddRestSourceReg(v.Args[0].Reg())
 		p.To.Type = obj.TYPE_REG

@@ -18,3 +18,12 @@
 (VBROADCASTSS(128|256|512) (VMOVSSf2v x)) => (VBROADCASTSS(128|256|512) x)
 (VBROADCASTSD(256|512) (VMOVSDf2v x)) => (VBROADCASTSD(256|512) x)
 (VPBROADCASTQ128 (VMOVSDf2v x)) => (VPBROADCASTQ128 x)
+
+// float32(math.Abs(float64(x))). Match after lowering the bit casts and
+// sign mask. ADDSS with zero quiets signaling NaNs just as the conversions
+// did. The sign is cleared afterwards, including for -0. Use the low word
+// of a finite double for the mask because 0x7fffffff is a float32 NaN,
+// which cannot be represented as an SSA floating-point constant.
+(CVTSD2SS (MOVQi2f (BTRQconst [63] (MOVQf2i (CVTSS2SD x)))))
+    && base.Debug.TrogonAbs != 0 && config.optimize
+    => (ANDPS (ADDSS <typ.Float32> x (MOVSSconst <typ.Float32> [0])) (MOVSDconst <typ.Float64> [math.Float64frombits(0x7fffffff)]))

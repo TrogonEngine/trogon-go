@@ -1,26 +1,65 @@
 #!/usr/bin/env bash
-# Build the working tree against its sibling engine and the local compiler.
+# Build the working tree with the local compiler and the game's selected SDK.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-export GOWORK="$here/harbor.work"
+source "$here/harbor-workspace"
+export GOWORK="$harbor_work"
 export GOD3_GFX_BACKEND=${GOD3_GFX_BACKEND:-vulkan}
 opts=()
+tags=
 if [[ ${TROGON_RUNTIME:-0} == 1 ]]; then
-    opts+=(-tags=trogonruntime)
+    tags=trogonruntime
+fi
+case ${TROGON_INDICES:-0} in
+    0) ;;
+    1) tags=${tags:+$tags,}trogonindices ;;
+    *) echo 'TROGON_INDICES must be 0 or 1.' >&2; exit 2 ;;
+esac
+if [[ -n $tags ]]; then
+    opts+=("-tags=$tags")
 fi
 auto=${TROGON_AUTO:-0}
+render_flags=
 flags="trogonauto=$auto"
+case ${TROGON_RENDER_FAST:-0} in
+    0|1) ;;
+    *) echo 'TROGON_RENDER_FAST must be 0 or 1.' >&2; exit 2 ;;
+esac
+case ${TROGON_LANES:-1} in
+    0|1|2) ;;
+    *) echo 'TROGON_LANES must be 0, 1 or 2.' >&2; exit 2 ;;
+esac
 case ${TROGON_NOFMA:-0} in
     0) ;;
     1) flags+=,trogonnofma=1 ;;
-    *) echo 'TROGON_NOFMA deve ser 0 ou 1.' >&2; exit 2 ;;
+    *) echo 'TROGON_NOFMA must be 0 or 1.' >&2; exit 2 ;;
 esac
 if [[ $auto == 1 || ${TROGON_NOFMA:-0} == 1 ]]; then
     opts+=("-gcflags=github.com/trogonengine/...=-d=$flags")
 fi
+case ${TROGON_MATRIX:-0} in
+    0) ;;
+    1)
+        matrix=trogonmatrix=1
+        if [[ ${TROGON_NOFMA:-0} == 1 ]]; then matrix+=,trogonnofma=1; fi
+        opts+=("-gcflags=github.com/go-gl/mathgl/mgl32=-d=$matrix")
+        ;;
+    *) echo 'TROGON_MATRIX must be 0 or 1.' >&2; exit 2 ;;
+esac
 if [[ ${TROGON_VEC:-1} == 1 ]]; then
-    opts+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonvec=1,$flags")
+    opts+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=${TROGON_LANES:-1},$flags")
+    if [[ ${TROGON_RENDER_FAST:-0} == 1 ]]; then
+        render_flags="trogonabs=1,trogonlanes=${TROGON_LANES:-1},$flags"
+    fi
+fi
+case ${TROGON_APPEND:-0} in
+    0) ;;
+    1|2|3) render_flags="${render_flags:-$flags},trogonappend=$TROGON_APPEND" ;;
+    *) echo 'TROGON_APPEND must be 0, 1, 2 or 3.' >&2; exit 2 ;;
+esac
+if [[ -n ${render_flags:-} ]]; then
+    opts+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags")
 fi
 # Restrict the experiment to the game, leaving the build tools alone.
 if [[ ${TROGON_LOCKED:-0} == 1 || ${TROGON_LOCKED:-0} == 2 ]]; then

@@ -77,6 +77,10 @@ type DebugFlags struct {
 	TrogonAuto            int    `help:"vectorize local float array loops and load float bits directly on AMD64" concurrent:"ok"`
 	TrogonNoFMA           int    `help:"keep implicit floating-point multiply-adds separate, preserving explicit math.FMA" concurrent:"ok"`
 	TrogonVec             int    `help:"inlining for small float arrays: 1=extra credit, 2=bounded PGO credit" concurrent:"ok"`
+	TrogonLanes           int    `help:"forward float vector lanes (1 straight-line, 2 across branches, 3 diagnose joins)" concurrent:"ok"`
+	TrogonAbs             int    `help:"keep widened float32 absolute values in XMM registers on AMD64" concurrent:"ok"`
+	TrogonMatrix          int    `help:"pack float32 matrix products on AMD64: 1=enable, 2=also report matches" concurrent:"ok"`
+	TrogonAppend          int    `help:"construct pointer-free struct literals in append slots: 1=enable, 2=report matches, 3=also report rejections" concurrent:"ok"`
 	TypeAssert            int    `help:"print information about type assertion inlining"`
 	WB                    int    `help:"print information about write barriers"`
 	ABIWrap               int    `help:"print information about ABI wrapper generation"`

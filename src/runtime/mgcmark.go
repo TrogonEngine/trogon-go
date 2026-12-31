@@ -492,6 +492,13 @@ func gcScanCleanup(spc *specialCleanup, gcw *gcWork) {
 	scanblock(uintptr(unsafe.Pointer(&spc.cleanup)), unsafe.Sizeof(cleanupFn{}), &cleanupFnPtrMask[0], gcw, nil)
 }
 
+// A locked render thread has a short allocation window. When there is
+// enough background credit, keep the usual large, amortized credit steal.
+// Otherwise limit speculative marking to a smaller minimum on that thread.
+const trogonLockedAssistWork = 8 << 10
+
+var trogonShortAssists atomic.Uint64
+
 // gcAssistAlloc performs GC work to make gp's assist debt positive.
 // gp must be the calling user goroutine.
 //
@@ -564,9 +571,19 @@ retry:
 	assistBytesPerWork := gcController.assistBytesPerWork.Load()
 	debtBytes := -gp.gcAssistBytes
 	scanWork := int64(assistWorkPerByte * float64(debtBytes))
+	bgScanCredit := gcController.bgScanCredit.Load()
 	if scanWork < gcOverAssistWork {
-		scanWork = gcOverAssistWork
-		debtBytes = int64(assistBytesPerWork * float64(scanWork))
+		floor := int64(gcOverAssistWork)
+		if debug.trogongc == 1 && gp.m.lockedExt != 0 && bgScanCredit < gcOverAssistWork {
+			// Only reduce prepayment. Leave the pacer's debt, retries,
+			// memory limit and background credit accounting intact.
+			floor = trogonLockedAssistWork
+			trogonShortAssists.Add(1)
+		}
+		if scanWork < floor {
+			scanWork = floor
+			debtBytes = int64(assistBytesPerWork * float64(scanWork))
+		}
 	}
 
 	// Steal as much credit as we can from the background GC's
@@ -575,7 +592,6 @@ retry:
 	// will just cause steals to fail until credit is accumulated
 	// again, so in the long run it doesn't really matter, but we
 	// do have to handle the negative credit case.
-	bgScanCredit := gcController.bgScanCredit.Load()
 	stolen := int64(0)
 	if bgScanCredit > 0 {
 		if bgScanCredit < scanWork {

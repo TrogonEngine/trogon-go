@@ -7,20 +7,20 @@ export GOWORK=off GOFLAGS=''
 # A checkout of the fork alone can benchmark the compiler in CI.
 with_engine=true
 if [[ ${1:-} == --compiler-only ]]; then with_engine=false; shift; fi
-if (( $# > 1 )); then echo "Uso: $0 [--compiler-only] [diretório]" >&2; exit 2; fi
+if (( $# > 1 )); then echo "Usage: $0 [--compiler-only] [directory]" >&2; exit 2; fi
 arch=$("$go" env GOHOSTARCH)
 case "$(uname -s)/$(uname -m)/$arch" in
     Linux/aarch64/arm64|Linux/x86_64/amd64) ;;
-    *) echo 'Use o compilador nativo em Linux arm64 ou amd64.' >&2; exit 2 ;;
+    *) echo 'Use the native compiler on Linux arm64 or amd64.' >&2; exit 2 ;;
 esac
 if [[ -n ${TROGON_QEMU:-} || $("$go" env GOHOSTOS GOOS GOARCH) != $'linux\nlinux\n'"$arch" ]]; then
-    echo 'As medições exigem execução local sem QEMU ou compilação cruzada.' >&2
+    echo 'Benchmarks require native execution. Disable QEMU and cross-compilation.' >&2
     exit 2
 fi
 
 mkdir -p "${1:-.}"
 dest=$(mktemp -d "${1:-.}/linux-$arch.XXXXXXXX")
-echo "Resultados $dest"
+echo "Results directory $dest"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/trogon-bench.XXXXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -48,7 +48,7 @@ done
 
 # Alternate which build runs first to reduce warm-up and frequency bias.
 for round in 1 2 3 4 5; do
-    echo "Amostra $round/5"
+    echo "Sample $round/5"
     modes=(0 1)
     if (( round % 2 == 0 )); then modes=(1 0); fi
     for mode in "${modes[@]}"; do
@@ -59,6 +59,6 @@ for round in 1 2 3 4 5; do
     done
 done
 for log in "$dest"/*-[01].txt; do
-    grep -q '^Benchmark' "$log" || { echo "Sem amostras em $log" >&2; exit 1; }
+    grep -q '^Benchmark' "$log" || { echo "No samples found in $log" >&2; exit 1; }
 done
 echo "completed=$(date -u +%FT%TZ)" >> "$dest/environment.txt"

@@ -15,6 +15,9 @@ import (
 // When sorting floating-point numbers, NaNs are ordered before other values.
 func Sort[S ~[]E, E cmp.Ordered](x S) {
 	n := len(x)
+	if trogonIndices && trogonSortIndices(x) {
+		return
+	}
 	pdqsortOrdered(x, 0, n, bits.Len(uint(n)))
 }
 

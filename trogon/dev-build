@@ -10,34 +10,53 @@ case $selection in
     studio) packages=("${packages[0]}") ;;
     mcp-bridge) packages=("${packages[1]}") ;;
     harbor) packages=("${packages[2]}") ;;
-    *) echo 'TROGON_TARGET deve ser all, studio, harbor ou mcp-bridge.' >&2; exit 2 ;;
+    *) echo 'TROGON_TARGET must be all, studio, harbor or mcp-bridge.' >&2; exit 2 ;;
+esac
+case ${TROGON_RENDER_FAST:-0} in
+    0|1) ;;
+    *) echo 'TROGON_RENDER_FAST must be 0 or 1.' >&2; exit 2 ;;
+esac
+case ${TROGON_INDICES:-0} in
+    0|1) ;;
+    *) echo 'TROGON_INDICES must be 0 or 1.' >&2; exit 2 ;;
+esac
+case ${TROGON_MATRIX:-0} in
+    0|1) ;;
+    *) echo 'TROGON_MATRIX must be 0 or 1.' >&2; exit 2 ;;
+esac
+case ${TROGON_LANES:-1} in
+    0|1|2) ;;
+    *) echo 'TROGON_LANES must be 0, 1 or 2.' >&2; exit 2 ;;
 esac
 case ${TROGON_NOFMA:-0} in
     0|1) ;;
-    *) echo 'TROGON_NOFMA deve ser 0 ou 1.' >&2; exit 2 ;;
+    *) echo 'TROGON_NOFMA must be 0 or 1.' >&2; exit 2 ;;
 esac
 case ${TROGON_LINKCACHE:-1} in
     0|1) ;;
-    *) echo 'TROGON_LINKCACHE deve ser 0 ou 1.' >&2; exit 2 ;;
+    *) echo 'TROGON_LINKCACHE must be 0 or 1.' >&2; exit 2 ;;
 esac
 case ${TROGON_FAST:-0} in
     0|1) ;;
-    *) echo 'TROGON_FAST deve ser 0 ou 1.' >&2; exit 2 ;;
+    *) echo 'TROGON_FAST must be 0 or 1.' >&2; exit 2 ;;
 esac
 base="${1:-$root/output/trogon-go}"
 mkdir -p "$base"
 base=$(cd "$base" && pwd -P)
 out=$(mktemp -d "$base/dev.XXXXXXXX")
-echo "Destino $out"
+echo "Output directory $out"
 export GOWORK=off
 "$here/go" version | tee "$out/toolchain.txt"
 target=$("$here/go" env GOOS GOARCH)
 host=$("$here/go" env GOHOSTOS GOHOSTARCH)
 suffix=$("$here/go" env GOEXE)
 tags=agentapi,trogonruntime
+if [[ ${TROGON_INDICES:-0} == 1 ]]; then
+    tags+=,trogonindices
+fi
 if [[ ${TROGON_NATIVE_TOOLS:-0} == 1 && $selection != mcp-bridge ]]; then
     if [[ $(uname -s) != Linux || $target != "$host" ]]; then
-        echo 'TROGON_NATIVE_TOOLS=1 requer um build local no Linux.' >&2
+        echo 'TROGON_NATIVE_TOOLS=1 requires a native Linux build.' >&2
         exit 1
     fi
     render="$root/trogon/render"
@@ -48,14 +67,38 @@ if [[ ${TROGON_NATIVE_TOOLS:-0} == 1 && $selection != mcp-bridge ]]; then
     "${CC:-cc}" -std=c11 -O2 "$render/video/tools/gstreamer.c" -o "$out/trogon-gstreamer" "${gst_flags[@]}"
     tags+=,trogon_meshshader,trogon_gstreamer,trogon_rayquery
 fi
-gcflags='-gcflags=github.com/trogonengine/...=-d=trogonauto=1,trogonvec=1'
+flags='trogonauto=1,trogonvec=1'
 if [[ ${TROGON_NOFMA:-0} == 1 ]]; then
-    gcflags+=,trogonnofma=1
+    flags+=,trogonnofma=1
 fi
 # One action graph lets all three commands share runtime and engine packages.
 # Keep cache reuse opt-in for the compiler and scoped to this build.
 linkcache="-trogonlinkcache=${TROGON_LINKCACHE:-1}"
-opts=(-buildvcs=false "-tags=$tags" "$gcflags" "$linkcache")
+# The last matching -gcflags wins. Inherit the common options, including
+# the simulation rounding policy, when specializing cloth and rendering.
+gcflags="-gcflags=github.com/trogonengine/...=-d=$flags"
+clothflags="-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=$flags,trogonlanes=${TROGON_LANES:-1}"
+compilerFlags=("$gcflags" "$clothflags")
+matrixflag=
+if [[ ${TROGON_MATRIX:-0} == 1 ]]; then
+    matrix=trogonmatrix=1
+    if [[ ${TROGON_NOFMA:-0} == 1 ]]; then matrix+=,trogonnofma=1; fi
+    matrixflag="-gcflags=github.com/go-gl/mathgl/mgl32=-d=$matrix"
+    compilerFlags+=("$matrixflag")
+fi
+render_flags=
+if [[ ${TROGON_RENDER_FAST:-0} == 1 ]]; then
+    render_flags="$flags,trogonlanes=${TROGON_LANES:-1},trogonabs=1"
+fi
+case ${TROGON_APPEND:-0} in
+    0) ;;
+    1|2|3) render_flags="${render_flags:-$flags},trogonappend=$TROGON_APPEND" ;;
+    *) echo 'TROGON_APPEND must be 0, 1, 2 or 3.' >&2; exit 2 ;;
+esac
+if [[ -n "$render_flags" ]]; then
+    compilerFlags+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags")
+fi
+opts=(-buildvcs=false "-tags=$tags" "${compilerFlags[@]}" "$linkcache")
 if [[ ${TROGON_FAST:-0} == 1 ]]; then
     # Leave compiler flags alone so switching modes reuses package archives.
     opts+=(-ldflags=-w)
@@ -68,7 +111,17 @@ if [[ ${TROGON_LINKCACHE:-1} == 1 && $host == linux$'\n'* && -z ${TMPDIR:-} && -
         export GOTMPDIR="$out"
     fi
 fi
-GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" -o "$out/" "${packages[@]}"
+source "$here/harbor-workspace"
+if [[ ( $selection == all || $selection == harbor ) && $harbor_work != "$here/harbor.work" ]]; then
+    # A game workspace can select a different engine SDK. Never link Studio
+    # against that SDK, or silently change the game for a benchmark.
+    if [[ $selection == all ]]; then
+        GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" -o "$out/" "${packages[@]:0:2}"
+    fi
+    GOWORK="$harbor_work" "$here/go" -C "$root/harbor" build "${opts[@]}" -o "$out/" .
+else
+    GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" -o "$out/" "${packages[@]}"
+fi
 if [[ $selection == all || $selection == harbor ]]; then
     mkdir -p "$out/assets"
     cp "$here/harbor.stage.json" "$out/assets/"
@@ -86,11 +139,13 @@ if [[ $selection != all && $selection != studio ]]; then
 fi
 # Play builds a separate Go program in a temporary directory.
 if [[ ${TROGON_FAST:-0} == 1 ]]; then
-    printf 'GOFLAGS=%q ' "-tags=$tags $gcflags -ldflags=-w $linkcache"
-elif [[ ${TROGON_NOFMA:-0} == 1 ]]; then
-    printf 'GOFLAGS=%q ' "-tags=$tags $gcflags"
+    printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]} -ldflags=-w $linkcache"
+elif [[ ${TROGON_NOFMA:-0} == 1 || -n "$render_flags" || ${TROGON_INDICES:-0} == 1 ]]; then
+    printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]}"
 elif [[ ${TROGON_NATIVE_TOOLS:-0} == 1 ]]; then
-    printf 'GOFLAGS=%q ' "-tags=$tags"
+    printf 'GOFLAGS=%q ' "-tags=$tags${matrixflag:+ $matrixflag}"
+elif [[ -n ${matrixflag:-} ]]; then
+    printf 'GOFLAGS=%q ' "$matrixflag"
 fi
 if [[ ${TROGON_NATIVE_TOOLS:-0} == 1 ]]; then
     printf 'TROGON_MESHSHADER_HELPER=%q TROGON_GSTREAMER_HELPER=%q ' \

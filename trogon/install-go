@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Install a per-user dispatcher. No GOROOT or GOENV changes outside the tree.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+dest=${1:-"$HOME/.local/bin/go"}
+base=${2:-$(type -P go)}
+[[ $base == /* && -x $base && $dest == /* && -x "$here/go" ]] || {
+    echo 'Use absolute paths to the new command and the regular Go executable.' >&2
+    exit 1
+}
+if [[ -e "$dest" || -L "$dest" ]]; then
+    echo "Existing command left unchanged: $dest" >&2
+    exit 1
+fi
+mkdir -p "$(dirname "$dest")"
+# Never replace an existing command, even on concurrent installs.
+set -o noclobber
+{
+    printf '#!/bin/bash\n# Trogon workspace Go selector\nroot=%q\nregular=%q\n' "$root" "$base"
+    cat <<'SH'
+unset CDPATH
+dir=.
+case ${1-} in
+    -C|--C) dir=${2-.} ;;
+    -C=*|--C=*) dir=${1#*=} ;;
+esac
+target=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || exec "$regular" "$@"
+case "$target" in
+    "$root"|"$root"/*) exec "$root/forks/trogon-go/trogon/go" "$@" ;;
+    *) exec "$regular" "$@" ;;
+esac
+SH
+} > "$dest"
+chmod +x "$dest"
