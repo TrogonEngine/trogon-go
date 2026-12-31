@@ -1,62 +1,39 @@
-# Verificação do Trogon Go em ARM64
+# Verify Trogon Go on ARM64
 
-O [verify-arm64](verify-arm64) usa o compilador já construído neste fork e o
-módulo `trogon/` do mesmo workspace. Execute a partir da raiz que contém
-`forks/` e `trogon/`.
+The [verify-arm64 script](verify-arm64) uses the compiler built in this fork and the `trogon/` module in the same workspace. Run it from the root containing `forks/` and `trogon/`.
 
 ```bash
 ./forks/trogon-go/trogon/verify-arm64
 ```
 
-Em Linux ARM64, o script executa os binários diretamente. Em Linux amd64, ele
-procura `qemu-aarch64` ou `qemu-aarch64-static` no PATH. Para indicar outro
-caminho, defina `TROGON_QEMU`. A execução dispensa o registro de binários no
-kernel e apaga os executáveis de teste ao terminar.
+On Linux ARM64, the script runs the binaries directly. On Linux amd64, it looks for `qemu-aarch64` or `qemu-aarch64-static` on `PATH`. Set `TROGON_QEMU` to use another path. The script runs without kernel binary format registration and removes the test executables when it finishes.
 
-## Medições em Linux ARM64
+## Benchmark on Linux ARM64
 
-Com o fork compilado na máquina ARM64, execute os testes e as medições juntos.
+Build the fork on the ARM64 machine, then run the tests and benchmarks together.
 
 ```bash
 ./forks/trogon-go/trogon/verify-arm64 --bench "$HOME/trogon-bench"
 ```
 
-O modo `--bench` exige execução direta em Linux ARM64. Se houver um emulador
-selecionado ou a máquina for amd64, o comando encerra antes de medir. Deixe
-a máquina sem outras cargas intensivas durante a coleta.
+The `--bench` option requires native Linux ARM64. The script stops before collecting measurements if you select an emulator or run on amd64. Avoid other heavy workloads during the run.
 
-Cada execução cria um diretório `linux-arm64.XXXXXXXX` no destino informado
-ou no diretório atual. O arquivo `environment.txt` registra o sistema, a CPU,
-a versão do Go e as opções dos binários. Confira se a última linha contém
-`completed=` antes de usar os dados. Uma interrupção preserva os arquivos
-parciais e as coletas anteriores.
+Each run creates a `linux-arm64.XXXXXXXX` directory in the specified destination or the current directory. The `environment.txt` file records the system, CPU, Go version and build options. Check for `completed=` on the last line before using the data. An interrupted run leaves partial results and previous runs intact.
 
-| Arquivos | Comparação |
+| Files | Comparison |
 | --- | --- |
-| `vec-0.txt` e `vec-1.txt` | `core/vec` com `GOEXPERIMENT=''` e `GOEXPERIMENT=simd`. Em ARM64, `TransformDirections/dispatch` processa quatro vetores por vez com NEON. |
-| `auto-0.txt` e `auto-1.txt` | `BenchmarkTrogonAuto` com `-d=trogonauto=0` e `1`. `Sub9F32` e `Sub9` medem matrizes 3×3 com um elemento escalar ao final. `Add3` mede o laço curto de três componentes. |
+| `vec-0.txt` and `vec-1.txt` | `core/vec` with `GOEXPERIMENT=''` and `GOEXPERIMENT=simd`. On ARM64, `TransformDirections/dispatch` processes four vectors at a time with NEON. |
+| `auto-0.txt` and `auto-1.txt` | `BenchmarkTrogonAuto` with `-d=trogonauto=0` and `1`. `Sub9F32` and `Sub9` measure 3×3 matrices with one trailing scalar element. `Add3` measures a short three-component loop. |
 
-Os binários são compilados uma vez. Cada caso executa cinco amostras de
-250 ms com `-cpu=1`, alternando a ordem das variantes entre rodadas.
-Compare as medianas de `ns/op`, `B/op` e `allocs/op` de cada caso no mesmo
-diretório. Os arquivos usam o formato padrão de benchmarks do Go.
+The script builds the binaries once. Each case takes five 250 ms samples with `-cpu=1`, alternating the order of the variants between rounds. Compare the medians of `ns/op`, `B/op` and `allocs/op` for each case within one directory. The files follow the standard Go benchmark format.
 
-O [workflow do fork](../.github/workflows/trogon-go.yml) roda
-`./trogon/bench-vectors --compiler-only` em máquinas Linux amd64 e arm64.
-Essa opção mede apenas os casos `auto-0` e `auto-1`, sem precisar da engine.
-Os casos `Scale16` e `Blend4` medem a replicação de um escalar e a mistura
-com produtos arredondados separadamente. Cada artefato inclui o ambiente,
-a arquitetura e o SHA da revisão no nome do pacote.
+The [fork workflow](../.github/workflows/trogon-go.yml) runs `./trogon/bench-vectors --compiler-only` on Linux amd64 and arm64 machines. This option measures only `auto-0` and `auto-1` and runs without the engine. `Scale16` measures scalar broadcasts. `Blend4` measures blending with separately rounded products. Each artifact records the environment and includes the architecture and commit SHA in its name.
 
-O [bench-vectors](bench-vectors) também pode ser usado isoladamente para
-uma coleta local em Linux amd64. Ele grava os resultados em
-`linux-amd64.XXXXXXXX` e omite a verificação ARM64.
+Use [bench-vectors](bench-vectors) on its own for a local Linux amd64 run. It writes results to `linux-amd64.XXXXXXXX` and skips the ARM64 checks.
 
-## QEMU temporário no Fedora
+## Run QEMU temporarily on Fedora
 
-Para usar apenas o emulador de processos ARM64, baixe o RPM, confira a
-assinatura e extraia somente o executável. Os comandos abaixo usam um
-diretório temporário e dispensam a instalação de pacotes no sistema.
+To use just the ARM64 user-mode emulator, download the RPM, verify its signature and extract the executable. These commands use a temporary directory and leave system packages unchanged.
 
 ```bash
 (
@@ -71,29 +48,13 @@ diretório temporário e dispensam a instalação de pacotes no sistema.
 )
 ```
 
-## O que é executado
+## Test coverage
 
-- **Vetores e matrizes** — Dois binários Linux ARM64 de `core/vec` executam
-  os testes curtos, um com `GOEXPERIMENT=''` e outro com `GOEXPERIMENT=simd`.
-  Os testes cobrem a paridade com as referências escalares, entradas e saídas
-  no mesmo buffer, lotes incompletos e alocações. Os testes que chamam o
-  compilador para inspecionar as instruções ARM64 rodam na máquina de build.
-- **Vetorização automática** — O script extrai o programa de
-  [TestTrogonAuto](../src/cmd/compile/internal/test/trogonauto_test.go),
-  compila e executa as versões com `-d=trogonauto=0` e `1`. A contagem
-  esperada para a versão otimizada é de três instruções `VFADD`, treze
-  `VFSUB`, dezesseis `VFMUL` e cinco `VDUP`. Com o passe desligado, essas
-  contagens são zero.
-- **Arredondamento** — Com `-d=trogonnofma=1`, o [teste numérico](../src/cmd/compile/internal/test/testdata/trogon/round.go)
-  confere a aplicação da gravidade, a mistura de arrays e o resultado de
-  `math.FMA` com a vetorização automática ligada e desligada.
-- **Runtime** — Com a tag `trogonruntime`, os testes verificam tamanhos,
-  identidade dos blocos do heap, contagem de alocações, varredura incremental
-  e consistência das métricas. O script inicia um processo para cada modo
-  de `trogonlocked` (0, 1 e 2) e executa o caso `SchedMetrics` separadamente.
+- **Vectors and matrices**. Two Linux ARM64 binaries run the short `core/vec` tests, one with `GOEXPERIMENT=''` and one with `GOEXPERIMENT=simd`. They check scalar parity, in-place operations, partial batches and allocations. Tests that invoke the compiler to inspect ARM64 instructions run on the build host.
+- **Automatic vectorization**. The script extracts the program from [TestTrogonAuto](../src/cmd/compile/internal/test/trogonauto_test.go), builds it and runs it with `-d=trogonauto=0` and `1`. The optimized version should contain three `VFADD`, thirteen `VFSUB`, sixteen `VFMUL` and five `VDUP` instructions. With the pass disabled, all four counts should be zero.
+- **Rounding**. With `-d=trogonnofma=1`, the [numerical test](../src/cmd/compile/internal/test/testdata/trogon/round.go) checks gravity, array blending and `math.FMA` with automatic vectorization on and off.
+- **Runtime**. With the `trogonruntime` tag, the tests cover sizes, heap block identity, allocation counts, incremental sweeping and metric consistency. The script starts one process per `trogonlocked` mode (0, 1 and 2) and runs `SchedMetrics` separately.
 
-## Resultado de referência
+## Reference result
 
-O fork `go1.27.5-trogon6` passou nessas verificações com o QEMU 11.1.4 do
-Fedora 45 em Linux amd64. A emulação verifica os resultados funcionais. Para medir
-latência ou desempenho das instruções NEON, use hardware ARM64.
+The `go1.27.5-trogon6` fork passed these checks with Fedora 45's QEMU 11.1.4 on Linux amd64. Emulation checks functional correctness. Use physical ARM64 hardware to measure NEON latency or throughput.

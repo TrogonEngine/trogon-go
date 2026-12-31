@@ -6,7 +6,7 @@ if [[ -z ${GOROOT_BOOTSTRAP:-} ]]; then
     GOROOT_BOOTSTRAP=$(cd / && env -u GOROOT GOTOOLCHAIN=local go env GOROOT)
 fi
 if [[ $(cd "$GOROOT_BOOTSTRAP" && pwd -P) == "$root" ]]; then
-    echo "Escolha outra instalação do Go em GOROOT_BOOTSTRAP." >&2
+    echo "Set GOROOT_BOOTSTRAP to a different Go installation." >&2
     exit 1
 fi
 export GOROOT_BOOTSTRAP GOTOOLCHAIN=local CGO_ENABLED=0

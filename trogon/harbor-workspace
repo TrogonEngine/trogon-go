@@ -1,0 +1,7 @@
+# Sourced by harbor and dev-build. Do not edit the game's SDK pin.
+harbor_work="$here/harbor.work"
+case ${TROGON_LIVE_SDK:-0} in
+    0) if [[ -f "$root/harbor/go.work" ]]; then harbor_work="$root/harbor/go.work"; fi ;;
+    1) ;;
+    *) echo 'TROGON_LIVE_SDK must be 0 or 1.' >&2; exit 2 ;;
+esac

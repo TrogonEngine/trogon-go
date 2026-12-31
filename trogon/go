@@ -3,10 +3,24 @@
 set -euo pipefail
 GOROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 if [[ ! -x "$GOROOT/bin/go" ]]; then
-    echo "Execute $GOROOT/trogon/build.bash para compilar o fork." >&2
+    echo "Run $GOROOT/trogon/build.bash to build the fork." >&2
     exit 1
 fi
 export GOROOT GOTOOLCHAIN=local CGO_ENABLED=0
 export PATH="$GOROOT/bin:$PATH"
 export GOEXPERIMENT=${GOEXPERIMENT-simd}
+# The local Village source export has no Git metadata. The empty .git
+# mount above it otherwise makes cmd/go try to stamp an invalid revision.
+workspace=$(cd "$GOROOT/../.." && pwd -P)
+if [[ -d "$workspace/village" && ! -e "$workspace/village/.git" && -d "$workspace/.git" && ! -e "$workspace/.git/HEAD" ]]; then
+    dir=.
+    case ${1-} in
+        -C|--C) dir=${2-.} ;;
+        -C=*|--C=*) dir=${1#*=} ;;
+    esac
+    case $(CDPATH= cd -P -- "$dir" 2>/dev/null && pwd -P) in
+        "$workspace/village"|"$workspace/village"/*)
+            export GOFLAGS="-buildvcs=false${GOFLAGS:+ $GOFLAGS}" ;;
+    esac
+fi
 exec "$GOROOT/bin/go" "$@"

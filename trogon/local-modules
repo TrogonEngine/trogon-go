@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Keep the Go module versions published by each project unchanged.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+cd "$root"
+export GOWORK=off
+for name in gpu audio platform; do
+    grep -qx "module github.com/trogonengine/$name" "forks/$name/go.mod"
+done
+
+workspace() {
+    local repo=$1 prefix=$2 name file=$1/go.work
+    shift 2
+    [[ -d "$repo" ]] || return 0
+    if [[ ! -e "$file" ]]; then
+        (cd "$repo" && "$here/go" work init . "$@")
+    fi
+    local opts=()
+    for name in gpu audio platform; do
+        # A repository providing the module is already the main module.
+        if ! grep -qx "module github.com/trogonengine/$name" "$repo/go.mod"; then
+            opts+=("-replace=github.com/trogonengine/$name=$prefix/$name")
+        fi
+    done
+    "$here/go" work edit "${opts[@]}" "$file"
+}
+workspace trogon ../forks
+# Keep tool dependencies out of the engine's module version selection.
+for tool in trogon/tools/author trogon/tools/lint; do
+    if [[ -f "$tool/go.mod" && ! -e "$tool/go.work" ]]; then
+        (cd "$tool" && "$here/go" work init .)
+    fi
+done
+workspace harbor ../forks ./studio
+workspace ui ../forks ./style ./tools
+workspace canopy-flight ../forks
+workspace waterworks ../forks
+workspace gogpu ../forks ./examples/ime-check ./examples/mandelbrot ./tools
+workspace village ../forks
+workspace forks/platform .. ./examples/ime-check ./examples/mandelbrot ./tools

@@ -6,7 +6,7 @@ root=$(cd "$here/../../.." && pwd -P)
 repo="$root/trogon"
 rev=f33f862147ab3bc86bf8d068814a9f35f5c53b1c
 if ! git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null; then
-    echo "Falta a revisão $rev no checkout da Trogon. Consulte trogon/README.md." >&2
+    echo "The Trogon checkout is missing revision $rev. See trogon/README.md." >&2
     exit 1
 fi
 mkdir -p "${1:-$root/output/trogon-go/studio}"

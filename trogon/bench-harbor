@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Linux Vulkan delivery benchmark. Keep the build immutable across walks.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+go="$here/go"
+stage="$here/harbor.stage.json"
+expected=7a1c8f163e7a2219962bf251c14ced587ffd19fe18da944955b748edac29f079
+fail() { echo "$*" >&2; exit 1; }
+
+if [[ ${TROGON_WALK_PLAYER:-} == 1 ]]; then
+    cd "$walk_dir"
+    rc=0
+    trace=()
+    if [[ -n ${TROGON_WALK_TRACE:-} ]]; then trace=(-walk-trace "$TROGON_WALK_TRACE"); fi
+    "$package/harbor" -stage "$package/harbor.stage.json" -view delivery -autowalk \
+        -hour 13.7 -dry -sea-seed 0 -width 1920 -aa taa -fps 72 -vsync=false \
+        -adaptive=false -swapchain-pacing=true -gpu-culling "$culling" -gc-window 0s \
+        -duration 10s -walk-report "$walk_dir/frames.json" "${trace[@]}" || rc=$?
+    echo "Harbor exit $rc"
+    exit "$rc"
+fi
+
+[[ ${1:-} == build || ${1:-} == run ]] && [[ -n ${2:-} ]] ||
+    fail 'Usage: bench-harbor build NEW_DIR | run PACKAGE NAME [20|0] [shadows|off|camera|both]'
+[[ $(git -C "$here/.." branch --show-current) == trogon ]] || fail 'Expected the shared trogon branch.'
+[[ $(sha256sum "$stage" | cut -d' ' -f1) == "$expected" ]] || fail 'Unexpected delivery stage.'
+export GOWORK="$here/harbor.work" GOEXPERIMENT=simd GOFLAGS=
+tools=$("$go" env GOTOOLDIR)
+[[ $(realpath "$tools/../../..") == "$(realpath "$here/..")" ]] || fail 'Wrong Go compiler.'
+
+sources() {
+    local dir
+    for dir in harbor trogon forks/{trogon-go,gpu,platform,audio}; do
+        (
+            cd "$root/$dir"
+            echo "$dir $(git rev-parse HEAD)"
+            git diff --no-ext-diff --binary HEAD | sha256sum
+            git ls-files -z --others --exclude-standard | LC_ALL=C sort -z |
+                xargs -0 -r sha256sum --
+        )
+    done
+    sha256sum "$here/harbor.work" "$stage" "$tools/compile" "$tools/link" "$here/../bin/go"
+}
+
+if [[ $1 == build ]]; then
+    mkdir -- "$2"
+    package=$(cd "$2" && pwd -P)
+    mode=${TROGON_APPEND:-0}
+    [[ $mode == 0 || $mode == 1 ]] || fail 'TROGON_APPEND must be 0 or 1 for a benchmark.'
+    "$go" tool compile -d help | grep 'trogonappend ' >/dev/null || fail 'Rebuild the fork compiler first.'
+    "$go" -C "$root/harbor" list -mod=readonly -m -f '{{.Path}} {{.Dir}}' \
+        github.com/trogonengine/{trogon,gpu,audio,platform,goffi} >"$package/modules.txt"
+    for m in trogon gpu platform audio; do
+        dir="$root/forks/$m"
+        if [[ $m == trogon ]]; then dir="$root/trogon"; fi
+        grep -Fx "github.com/trogonengine/$m $dir" "$package/modules.txt" >/dev/null ||
+            fail "Expected local $m at $dir"
+    done
+    sources >"$package/sources.txt"
+    cp "$stage" "$package/"
+    profile=off
+    inputs=()
+    if [[ -n ${TROGON_PGO:-} ]]; then
+        [[ -f $TROGON_PGO && -s $TROGON_PGO ]] || fail 'TROGON_PGO must point to a nonempty CPU profile.'
+        cp -- "$TROGON_PGO" "$package/walk.pprof"
+        profile="$package/walk.pprof"
+        inputs+=(walk.pprof)
+    fi
+    flags=(-mod=readonly -buildvcs=false "-pgo=$profile")
+    # A later -gcflags replaces all options for its matching package.
+    # Preserve the same cap in each package-specific exception below.
+    budget=${TROGON_PGO_BUDGET:-}
+    cap=
+    if [[ -n $budget ]]; then
+        [[ $profile != off ]] || fail 'TROGON_PGO_BUDGET requires TROGON_PGO.'
+        [[ $budget =~ ^[1-9][0-9]{0,9}$ ]] && ((budget <= 2147483647)) ||
+            fail 'TROGON_PGO_BUDGET must be a positive 32-bit integer.'
+        flags+=("-gcflags=github.com/trogonengine/...=-d=pgoinlinebudget=$budget")
+        cap=",pgoinlinebudget=$budget"
+    fi
+    flags+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=1,trogonauto=0$cap"
+        "-gcflags=github.com/trogonengine/trogon/render=-d=trogonappend=$mode$cap")
+    printf '%s\n' "${flags[@]}" >"$package/flags.txt"
+    "$go" -C "$root/harbor" build "${flags[@]}" -o "$package/harbor" .
+    "$package/harbor" -stage "$package/harbor.stage.json" -check-stage
+    "$go" version -m "$package/harbor" >"$package/build.txt"
+    grep -F 'CGO_ENABLED=0' "$package/build.txt" >/dev/null || fail 'Expected cgo disabled.'
+    GOWORK=off "$go" build -buildvcs=false -o "$package/load" "$here/walkload/main.go"
+    GOWORK=off "$go" build -buildvcs=false -o "$package/score" "$here/walkscore/main.go"
+    sources >"$package/after.txt"
+    cmp "$package/sources.txt" "$package/after.txt" || fail 'Source changed during build. Discard this comparison.'
+    cd "$package"
+    sha256sum harbor load score harbor.stage.json flags.txt build.txt modules.txt sources.txt "${inputs[@]}" "$tools/compile" "$tools/link" > manifest.sha256
+    exit
+fi
+
+[[ ${3:-} =~ ^[a-zA-Z0-9_-]+$ ]] || fail 'Choose a unique alphanumeric walk name.'
+workers=${4:-20}
+[[ $workers == 20 || $workers == 0 ]] || fail 'Use 20 loaded workers or 0 for idle.'
+export culling=${5:-shadows}
+case "$culling" in off|camera|shadows|both) ;; *) fail 'Unknown culling mode.' ;; esac
+case "${TROGON_WALK_TRACE:-}" in ''|host|gpu) ;; *) fail 'Use host or gpu for TROGON_WALK_TRACE.' ;; esac
+cd "$2"
+export package="$PWD" walk_dir="$PWD/$3"
+sha256sum -c --quiet manifest.sha256
+cmp "$stage" harbor.stage.json
+mkdir -- "$walk_dir"
+cd "$walk_dir"
+export GOD3_GFX_BACKEND=vulkan GOMEMLIMIT=4GiB GOGC=100
+export GODEBUG="trogongc=0,trogonlocked=${TROGON_LOCKED:-0}"
+case "${TROGON_LOCKED:-0}" in 0|1|2) ;; *) fail 'Invalid locked scheduler mode.' ;; esac
+if [[ -z ${VK_DRIVER_FILES:-} && -e /dev/nvidia0 ]]; then
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.x86_64.json
+fi
+{
+    date -u
+    echo "workers=$workers culling=$culling GOMAXPROCS=${GOMAXPROCS:-auto} $GODEBUG"
+    echo "trace=${TROGON_WALK_TRACE:-off}"
+    grep Cpus_allowed_list /proc/self/status
+    ps -p $$ -o ni=
+    nvidia-smi --query-gpu=name,driver_version,utilization.gpu,memory.used --format=csv
+} >host.txt
+[[ $(ps -p $$ -o ni= | tr -d ' ') == 0 ]] || fail 'Benchmark requires normal priority.'
+if ((workers)); then [[ $(nproc) == 20 ]] || fail 'The loaded reference needs 20 logical CPUs.'; fi
+quiet=0
+for i in {1..45}; do
+    load=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)
+    if ((load < 10)); then quiet=$((quiet+1)); else quiet=0; fi
+    if ((quiet >= 3)); then break; fi
+    sleep 1
+done
+((quiet >= 3)) || fail 'GPU already busy.'
+mkdir -m 700 runtime
+export XDG_RUNTIME_DIR="$PWD/runtime" XDG_CONFIG_HOME="$PWD/runtime/config" XDG_DATA_HOME="$PWD/runtime/data"
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+player= stress= monitor= sampler=
+cleanup() {
+    local id
+    for id in "$stress" "$monitor" "$sampler" "$player"; do
+        if [[ -n $id ]]; then kill "$id" 2>/dev/null || true; wait "$id" 2>/dev/null || true; fi
+    done
+}
+trap cleanup EXIT
+: >window.log
+TROGON_WALK_PLAYER=1 timeout -k 5s 650s dbus-run-session -- kwin_wayland --virtual \
+    --width 2304 --height 1296 --socket harbor --exit-with-session "$here/bench-harbor" >window.log 2>&1 &
+player=$!
+until grep -qE 'pipeline compiled inside a frame|Lighting preparation' window.log; do
+    kill -0 "$player" 2>/dev/null || fail 'Startup failed. Check window.log.'
+    sleep .05
+done
+grep -q 'backend=vulkan type=discrete-gpu' window.log || fail 'Expected discrete Vulkan.'
+if ((workers)); then "$package/load" "$workers" >load.log & stress=$!; fi
+nvidia-smi pmon -s um -o T -c 35 >gpu.log &
+monitor=$!
+(
+    while kill -0 "$player" 2>/dev/null; do
+        date +%s.%N
+        head -1 /proc/stat
+        cat /proc/loadavg /proc/pressure/cpu /proc/pressure/memory
+        grep -m1 'cpu MHz' /proc/cpuinfo || true
+        sleep .5
+    done
+) >cpu.log &
+sampler=$!
+wait "$player" || fail 'Compositor error. Check window.log.'
+player=
+if ((workers)); then
+    kill -0 "$stress" 2>/dev/null || fail 'Competing workers ended early.'
+    grep -q '^workers 20$' load.log || fail 'Worker count changed.'
+fi
+cleanup
+trap - EXIT
+grep -q '^Harbor exit 0$' window.log || fail 'Harbor error. Check window.log.'
+"$package/score" frames.json "$culling" | tee summary.txt
