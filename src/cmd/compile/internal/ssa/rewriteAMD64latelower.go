@@ -3,9 +3,13 @@
 package ssa
 
 import "internal/buildcfg"
+import "math"
+import "cmd/compile/internal/base"
 
 func rewriteValueAMD64latelower(v *Value) bool {
 	switch v.Op {
+	case OpAMD64CVTSD2SS:
+		return rewriteValueAMD64latelower_OpAMD64CVTSD2SS(v)
 	case OpAMD64MOVBQZX:
 		return rewriteValueAMD64latelower_OpAMD64MOVBQZX(v)
 	case OpAMD64MOVLQZX:
@@ -36,6 +40,46 @@ func rewriteValueAMD64latelower(v *Value) bool {
 		return rewriteValueAMD64latelower_OpAMD64VBROADCASTSS512(v)
 	case OpAMD64VPBROADCASTQ128:
 		return rewriteValueAMD64latelower_OpAMD64VPBROADCASTQ128(v)
+	}
+	return false
+}
+func rewriteValueAMD64latelower_OpAMD64CVTSD2SS(v *Value) bool {
+	v_0 := v.Args[0]
+	b := v.Block
+	config := b.Func.Config
+	typ := &b.Func.Config.Types
+	// match: (CVTSD2SS (MOVQi2f (BTRQconst [63] (MOVQf2i (CVTSS2SD x)))))
+	// cond: base.Debug.TrogonAbs != 0 && config.optimize
+	// result: (ANDPS (ADDSS <typ.Float32> x (MOVSSconst <typ.Float32> [0])) (MOVSDconst <typ.Float64> [math.Float64frombits(0x7fffffff)]))
+	for {
+		if v_0.Op != OpAMD64MOVQi2f {
+			break
+		}
+		v_0_0 := v_0.Args[0]
+		if v_0_0.Op != OpAMD64BTRQconst || auxIntToInt8(v_0_0.AuxInt) != 63 {
+			break
+		}
+		v_0_0_0 := v_0_0.Args[0]
+		if v_0_0_0.Op != OpAMD64MOVQf2i {
+			break
+		}
+		v_0_0_0_0 := v_0_0_0.Args[0]
+		if v_0_0_0_0.Op != OpAMD64CVTSS2SD {
+			break
+		}
+		x := v_0_0_0_0.Args[0]
+		if !(base.Debug.TrogonAbs != 0 && config.optimize) {
+			break
+		}
+		v.reset(OpAMD64ANDPS)
+		v0 := b.NewValue0(v.Pos, OpAMD64ADDSS, typ.Float32)
+		v1 := b.NewValue0(v.Pos, OpAMD64MOVSSconst, typ.Float32)
+		v1.AuxInt = float32ToAuxInt(0)
+		v0.AddArg2(x, v1)
+		v2 := b.NewValue0(v.Pos, OpAMD64MOVSDconst, typ.Float64)
+		v2.AuxInt = float64ToAuxInt(math.Float64frombits(0x7fffffff))
+		v.AddArg2(v0, v2)
+		return true
 	}
 	return false
 }

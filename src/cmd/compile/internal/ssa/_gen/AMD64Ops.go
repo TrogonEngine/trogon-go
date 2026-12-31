@@ -898,6 +898,7 @@ func init() {
 		{name: "MOVLf2i", argLength: 1, reg: fpgp, typ: "UInt32", earlyOk: true},  // move 32 bits from float to int reg, zero extend
 
 		{name: "PXOR", argLength: 2, reg: fp21, asm: "PXOR", commutative: true, resultInArg0: true, earlyOk: true}, // exclusive or, applied to X regs (for float negation).
+		{name: "ANDPS", argLength: 2, reg: fp21, asm: "ANDPS", commutative: true, resultInArg0: true, earlyOk: true}, // bitwise and of X registers
 		{name: "POR", argLength: 2, reg: fp21, asm: "POR", commutative: true, resultInArg0: true, earlyOk: true},   // inclusive or, applied to X regs (for float min/max).
 
 		{name: "LEAQ", argLength: 1, reg: gp11sb, asm: "LEAQ", aux: "SymOff", rematerializeable: true, symEffect: "Addr", earlyOk: true}, // arg0 + auxint + offset encoded in aux

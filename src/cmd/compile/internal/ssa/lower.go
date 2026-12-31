@@ -6,6 +6,7 @@ package ssa
 
 // convert to machine-dependent ops.
 func lower(f *Func) {
+	trogonMatrix(f)
 	trogonAuto(f)
 	// repeat rewrites until we find no more rewrites
 	applyRewrite(f, f.Config.lowerBlock, f.Config.lowerValue, removeDeadValues)

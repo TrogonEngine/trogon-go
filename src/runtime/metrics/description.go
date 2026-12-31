@@ -353,6 +353,12 @@ var allDesc = []Description{
 		Cumulative:  false,
 	},
 	{
+		Name:        "/gc/trogon/short-assists:events",
+		Description: "Number of mark assist requests using a reduced prepayment floor on externally locked threads with trogongc enabled. Includes requests satisfied by background credit.",
+		Kind:        KindUint64,
+		Cumulative:  true,
+	},
+	{
 		Name: "/memory/classes/heap/free:bytes",
 		Description: "Memory that is completely free and eligible to be returned to the underlying system, " +
 			"but has not been. This metric is the runtime's estimate of free address space that is backed by " +

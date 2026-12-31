@@ -257,6 +257,11 @@ Below is the full list of supported metrics, ordered lexicographically.
 	/gc/stack/starting-size:bytes
 		The stack size of new goroutines.
 
+	/gc/trogon/short-assists:events
+		Number of mark assist requests using a reduced prepayment floor
+		on externally locked threads with trogongc enabled. Includes
+		requests satisfied by background credit.
+
 	/godebug/non-default-behavior/allowmultiplevcs:events
 		The number of non-default behaviors executed by the cmd/go
 		package due to a non-default GODEBUG=allowmultiplevcs=...
