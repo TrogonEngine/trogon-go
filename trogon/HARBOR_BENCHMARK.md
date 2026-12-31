@@ -15,6 +15,8 @@ Omit `TROGON_LIVE_SDK` to use the game's pinned workspace. Set `TROGON_LOCKED=1`
 
 ## Compare frozen packages
 
+`TROGON_LANES` selects the cloth compiler pass at build time. Use `1` for the default straight-line forwarding, `2` to also forward across branches or `0` to disable both. Build a separate package for each setting. Check the flags in each package, hold the PGO profile and budget constant and alternate the run order. The walk includes scheduling, submission and GPU work, so a faster solver alone cannot establish an improvement in frame time.
+
 Run from the TrogonEngine root. The Linux reference uses KWin's virtual Wayland backend, a discrete NVIDIA Vulkan adapter, 20 logical CPUs, normal priority and the shared Go fork. Reserve room for two Harbor binaries, a compiler cache and the temporary build directory. Use new output directories for each build.
 
 ```sh

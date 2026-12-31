@@ -44,6 +44,8 @@ sources() {
 }
 
 if [[ $1 == build ]]; then
+    lanes=${TROGON_LANES:-1}
+    [[ $lanes =~ ^[012]$ ]] || fail 'TROGON_LANES must be 0, 1 or 2.'
     mkdir -- "$2"
     package=$(cd "$2" && pwd -P)
     mode=${TROGON_APPEND:-0}
@@ -79,7 +81,7 @@ if [[ $1 == build ]]; then
         flags+=("-gcflags=github.com/trogonengine/...=-d=pgoinlinebudget=$budget")
         cap=",pgoinlinebudget=$budget"
     fi
-    flags+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=1,trogonauto=0$cap"
+    flags+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=$lanes,trogonauto=0$cap"
         "-gcflags=github.com/trogonengine/trogon/render=-d=trogonappend=$mode$cap")
     printf '%s\n' "${flags[@]}" >"$package/flags.txt"
     "$go" -C "$root/harbor" build "${flags[@]}" -o "$package/harbor" .

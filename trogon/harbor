@@ -27,8 +27,8 @@ case ${TROGON_RENDER_FAST:-0} in
     *) echo 'TROGON_RENDER_FAST must be 0 or 1.' >&2; exit 2 ;;
 esac
 case ${TROGON_LANES:-1} in
-    0|1) ;;
-    *) echo 'TROGON_LANES must be 0 or 1.' >&2; exit 2 ;;
+    0|1|2) ;;
+    *) echo 'TROGON_LANES must be 0, 1 or 2.' >&2; exit 2 ;;
 esac
 case ${TROGON_NOFMA:-0} in
     0) ;;

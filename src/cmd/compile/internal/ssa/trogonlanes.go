@@ -69,32 +69,107 @@ func trogonSplitVector(v *Value, t *types.Type) {
 	}
 }
 
-// The generic rules see only a few intervening stores. A pair of Vec3s
-// plus a zero-initialized result can already hide the first operand.
-// Stop at aliasing writes, calls, memory phis and all other barriers.
+// A scalar lane can stay in a register across a conditional assignment if
+// every incoming edge supplies its value. Never insert a speculative load.
+// Level 1 retains the original straight-line search. Level 2 also follows
+// two small joins, with a single work limit for the complete load.
 func trogonForwardLane(v *Value) {
 	p, m := v.Args[0], v.Args[1]
 	if p.Op != OpOffPtr || !trogonLocalVector(p.Args[0]) {
 		return
 	}
-	size := v.Type.Size()
+	q := trogonLaneSearch{ptr: p, typ: v.Type, left: 24}
+	depth := 0
+	if base.Debug.TrogonLanes >= 2 {
+		q.left = 96
+		depth = 2
+	}
+	if src := q.find(m, depth); src != nil {
+		v.copyOf(src)
+	}
+}
+
+type trogonLaneSearch struct {
+	ptr  *Value
+	typ  *types.Type
+	left int
+	// A later join often reaches the same earlier phi through two
+	// chains of unrelated stores. Reuse that result within this load.
+	joined, value *Value
+}
+
+func (q *trogonLaneSearch) find(m *Value, depth int) *Value {
+	size := q.typ.Size()
 	for range 24 {
+		if q.left == 0 {
+			return nil
+		}
+		q.left--
 		var n int64
 		switch m.Op {
 		case OpStore:
 			n = m.Aux.(*types.Type).Size()
-			if n == size && isSamePtr(p, m.Args[0]) && copyCompatibleType(v.Type, m.Args[1].Type) {
-				v.copyOf(m.Args[1])
-				return
+			if n == size && isSamePtr(q.ptr, m.Args[0]) && copyCompatibleType(q.typ, m.Args[1].Type) {
+				return m.Args[1]
 			}
 		case OpZero, OpMove:
 			n = m.AuxInt
+		case OpPhi:
+			if m == q.joined {
+				return q.value
+			}
+			if depth == 0 || len(m.Args) < 2 || len(m.Args) > 4 || len(m.Args) != len(m.Block.Preds) {
+				return nil
+			}
+			var inputs [4]*Value
+			dom := m.Block.Func.Sdom()
+			same := true
+			for i, mem := range m.Args {
+				pred := m.Block.Preds[i].Block()
+				if dom.IsAncestorEq(m.Block, pred) {
+					return nil
+				}
+				x := q.find(mem, depth-1)
+				if x == nil || !dom.IsAncestorEq(x.Block, pred) {
+					return nil
+				}
+				inputs[i] = x
+				same = same && x == inputs[0]
+			}
+			if same {
+				return inputs[0]
+			}
+			// Preserve the memory phi's predecessor ordering. Existing
+			// loads along each edge retain their original memory input.
+			phi := m.Block.NewValue0(m.Pos, OpPhi, q.typ)
+			phi.AddArgs(inputs[:len(m.Args)]...)
+			q.joined, q.value = m, phi
+			if base.Debug.TrogonLanes >= 3 {
+				m.Block.Func.Warnl(m.Pos, "trogon lanes: merged %d incoming values for byte offset %d", len(m.Args), q.ptr.AuxInt)
+			}
+			return phi
 		default:
-			return
+			return nil
 		}
-		if !disjoint(p, size, m.Args[0], n) {
-			return
+		if !disjoint(q.ptr, size, m.Args[0], n) {
+			if base.Debug.TrogonLanes < 2 || !trogonArgumentElement(m.Args[0]) {
+				return nil
+			}
 		}
 		m = m.MemoryArg()
 	}
+	return nil
+}
+
+// A slice passed into this function cannot contain the storage of a
+// non-address-taken local in this frame. Only follow a direct slice
+// argument. Slices constructed here may point at a local array.
+func trogonArgumentElement(p *Value) bool {
+	for p.Op == OpOffPtr {
+		p = p.Args[0]
+	}
+	if p.Op == OpAddPtr {
+		p = p.Args[0]
+	}
+	return p.Op == OpSlicePtr && p.Args[0].Op == OpArg && p.Args[0].Type.IsSlice()
 }

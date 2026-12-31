@@ -12,6 +12,14 @@ These instructions require only SSE2 on amd64. The program can run without AVX2.
 
 A call, an external pointer access, a different index, regrouped additions or an extra write causes the matcher to bail out before changing the graph. The ABI stays the same.
 
+## Vector components across branches
+
+The cloth solver updates both endpoints of a constraint conditionally. A later read of a temporary vector can force the compiler to write its components to the stack and load them again. With `-d=trogonlanes=2`, the compiler can instead select a component from the incoming values at a branch join using a scalar SSA phi. The arithmetic and indexing checks stay in place.
+
+The pass handles constant offsets in local, non-address-taken arrays of two to four floats. Every predecessor must supply a compatible value. The search stops at unresolved aliases, calls and loop back edges. Writes through a slice argument cannot overlap a private local in this frame. This exception applies only to a direct argument, never to a slice constructed from a local. The search examines up to two nested joins with two to four inputs each, 24 memory operations per straight path and 96 operations in total per load.
+
+Use `-d=trogonlanes=3,ssa/check/on` for compiler diagnostics. Run `./trogon/go test -run '^TestTrogonLanes$' cmd/compile/internal/test` from the fork to exercise aliasing, loops, out-of-range indices and both 64-bit code generators. Compare code and timings with mode 1 before changing any launcher defaults.
+
 ## Find matches
 
 Use `-d=trogonmatrix=2` to list recognized products during compilation. Level 1 applies the same transformation silently. For a quick check, build just the math library from the workspace root.
