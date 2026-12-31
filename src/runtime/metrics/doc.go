@@ -586,6 +586,19 @@ Below is the full list of supported metrics, ordered lexicographically.
 		The current count of live threads that are owned by the Go
 		runtime.
 
+	/sched/trogon/locked/direct:events
+		Number of direct handoffs of an idle P to a parked, locked
+		thread while trogonlocked is enabled.
+
+	/sched/trogon/locked/fallback:events
+		Number of attempted direct handoffs that used the ordinary run
+		queue while trogonlocked is enabled.
+
+	/sched/trogon/locked/mode:mode
+		The active trogonlocked handoff policy. Zero disables direct
+		handoffs, one enables them, and two also checks for competing
+		work.
+
 	/sync/mutex/wait/total:seconds
 		Approximate cumulative time goroutines have spent blocked on a
 		sync.Mutex, sync.RWMutex, or runtime-internal lock. This metric

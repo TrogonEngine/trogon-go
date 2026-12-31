@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 # go run -exec supplies the program path followed by the game arguments.
 set -eu
-export GODEBUG="${GODEBUG:+$GODEBUG,}trogonlocked=1"
+export GODEBUG="${GODEBUG:+$GODEBUG,}trogonlocked=${TROGON_LOCKED:-1}"
 exec "$@"

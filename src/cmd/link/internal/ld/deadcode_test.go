@@ -6,10 +6,52 @@ package ld
 
 import (
 	"bytes"
+	"cmd/link/internal/loader"
 	"internal/testenv"
+	"math/rand/v2"
 	"path/filepath"
 	"testing"
 )
+
+func TestDeadcodeQueue(t *testing.T) {
+	// Compare every visit with the previous one-symbol-per-entry heap.
+	// Include group boundaries, duplicate visits and refilling an empty
+	// group with a symbol below the current minimum.
+	q := newDeadcodeQueue(16385)
+	var want heap
+	push := func(s loader.Sym) {
+		want.push(s)
+		q.push(s)
+	}
+	pop := func() {
+		t.Helper()
+		if q.empty() {
+			t.Fatal("queue emptied too early")
+		}
+		if got, next := q.pop(), want.pop(); got != next {
+			t.Fatalf("popped %d, want %d", got, next)
+		}
+		if q.empty() != want.empty() {
+			t.Fatal("inconsistent empty state")
+		}
+	}
+	for _, s := range []loader.Sym{16384, 128, 63, 64, 128, 127, 64, 1, 64} {
+		push(s)
+	}
+	pop()
+	pop()
+	push(1)
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 10000 {
+		push(loader.Sym(1 + r.IntN(16384)))
+		if r.IntN(3) != 0 {
+			pop()
+		}
+	}
+	for !want.empty() {
+		pop()
+	}
+}
 
 func TestDeadcode(t *testing.T) {
 	testenv.MustHaveGoBuild(t)

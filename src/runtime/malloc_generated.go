@@ -34,6 +34,8 @@ func mallocgcSmallScanNoHeaderSC1(size uintptr, typ *_type, needzero bool) unsaf
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 1
 	const elemsize = 8
 
@@ -186,6 +188,8 @@ func mallocgcSmallScanNoHeaderSC2(size uintptr, typ *_type, needzero bool) unsaf
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 2
 	const elemsize = 16
@@ -340,6 +344,8 @@ func mallocgcSmallScanNoHeaderSC3(size uintptr, typ *_type, needzero bool) unsaf
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 3
 	const elemsize = 24
 
@@ -492,6 +498,8 @@ func mallocgcSmallScanNoHeaderSC4(size uintptr, typ *_type, needzero bool) unsaf
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 4
 	const elemsize = 32
@@ -646,6 +654,8 @@ func mallocgcSmallScanNoHeaderSC5(size uintptr, typ *_type, needzero bool) unsaf
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 5
 	const elemsize = 48
 
@@ -798,6 +808,8 @@ func mallocgcSmallScanNoHeaderSC6(size uintptr, typ *_type, needzero bool) unsaf
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 6
 	const elemsize = 64
@@ -952,6 +964,8 @@ func mallocgcSmallScanNoHeaderSC7(size uintptr, typ *_type, needzero bool) unsaf
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 7
 	const elemsize = 80
 
@@ -1103,6 +1117,8 @@ func mallocgcTinySC2(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const elemsize = 16
 
 	if doubleCheckMalloc {
@@ -1212,6 +1228,8 @@ func mallocgcSmallNoScanSC2(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 2
 	const elemsize = 16
 
@@ -1310,6 +1328,8 @@ func mallocgcSmallNoScanSC3(size uintptr, typ *_type, needzero bool) unsafe.Poin
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 3
 	const elemsize = 24
@@ -1410,6 +1430,8 @@ func mallocgcSmallNoScanSC4(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 4
 	const elemsize = 32
 
@@ -1508,6 +1530,8 @@ func mallocgcSmallNoScanSC5(size uintptr, typ *_type, needzero bool) unsafe.Poin
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 5
 	const elemsize = 48
@@ -1608,6 +1632,8 @@ func mallocgcSmallNoScanSC6(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	lockRankMayQueueFinalizer()
 
+	trogonAccountMalloc(size)
+
 	const sizeclass = 6
 	const elemsize = 64
 
@@ -1706,6 +1732,8 @@ func mallocgcSmallNoScanSC7(size uintptr, typ *_type, needzero bool) unsafe.Poin
 	}
 
 	lockRankMayQueueFinalizer()
+
+	trogonAccountMalloc(size)
 
 	const sizeclass = 7
 	const elemsize = 80
@@ -1817,6 +1845,8 @@ func mallocgcTinySlowPath(size uintptr, typ *_type, needzero bool) unsafe.Pointe
 	}
 
 	mp = acquirem()
+
+	trogonAccountMalloc(size)
 
 	const elemsize = 16
 
@@ -1958,6 +1988,8 @@ func mallocgcSmallScanSlowPath(size uintptr, typ *_type, needzero bool, spc span
 	}
 
 	mp = acquirem()
+
+	trogonAccountMalloc(size)
 
 	if doubleCheckMalloc {
 
@@ -2135,6 +2167,8 @@ func mallocgcSmallNoScanSlowPath(size uintptr, typ *_type, needzero bool, spc sp
 	}
 
 	mp = acquirem()
+
+	trogonAccountMalloc(size)
 
 	if doubleCheckMalloc {
 

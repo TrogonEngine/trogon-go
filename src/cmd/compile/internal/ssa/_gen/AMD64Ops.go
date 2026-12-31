@@ -282,6 +282,12 @@ func init() {
 		// {ADD,SUB,MUL,DIV}Sx: floating-point arithmetic
 		// x==S for float32, x==D for float64
 		// computes arg0 OP arg1
+		{name: "ADDPS", argLength: 2, reg: fp21, asm: "ADDPS", typ: "Int128", resultInArg0: true, earlyOk: true},
+		{name: "SUBPS", argLength: 2, reg: fp21, asm: "SUBPS", typ: "Int128", resultInArg0: true, earlyOk: true},
+		{name: "MULPS", argLength: 2, reg: fp21, asm: "MULPS", typ: "Int128", resultInArg0: true, earlyOk: true},
+		{name: "ADDPD", argLength: 2, reg: fp21, asm: "ADDPD", typ: "Int128", resultInArg0: true, earlyOk: true},
+		{name: "SUBPD", argLength: 2, reg: fp21, asm: "SUBPD", typ: "Int128", resultInArg0: true, earlyOk: true},
+		{name: "MULPD", argLength: 2, reg: fp21, asm: "MULPD", typ: "Int128", resultInArg0: true, earlyOk: true},
 		{name: "ADDSS", argLength: 2, reg: fp21, asm: "ADDSS", commutative: true, resultInArg0: true, earlyOk: true},
 		{name: "ADDSD", argLength: 2, reg: fp21, asm: "ADDSD", commutative: true, resultInArg0: true, earlyOk: true},
 		{name: "SUBSS", argLength: 2, reg: fp21, asm: "SUBSS", resultInArg0: true, earlyOk: true},
@@ -1306,6 +1312,7 @@ func init() {
 		// aux=source word index for each destination word, 2 bits per index.
 		//
 		// output[i] = input[(aux>>2*i)&3].
+		{name: "PSHUFD", argLength: 1, reg: fp11, aux: "UInt8", asm: "PSHUFD", typ: "Int128"},
 		{name: "PSHUFLW", argLength: 1, reg: fp11, aux: "Int8", asm: "PSHUFLW"},
 
 		// Broadcast input byte.

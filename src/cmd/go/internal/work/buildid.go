@@ -421,6 +421,15 @@ func testRunAction(a *Action) *Action {
 	return runAction
 }
 
+// Keep the opt-in go build cache separate from go run and normal builds.
+// The link action ID embedded in the executable must stay unchanged.
+func (a *Action) outputCacheKey() cache.ActionID {
+	if trogonLinkCache && a.CacheExecutable {
+		return cache.Subkey(a.actionID, "trogon-link")
+	}
+	return a.actionID
+}
+
 // useCache tries to satisfy the action a, which has action ID actionHash,
 // by using a cached result from an earlier build.
 // If useCache decides that the cache can be used, it sets a.buildID
@@ -536,11 +545,6 @@ func (b *Builder) useCache(a *Action, actionHash cache.ActionID, target string, 
 		}
 	}
 
-	// TODO(matloob): If we end up caching all executables, the test executable will
-	// already be cached so building it won't do any work. But for now we won't
-	// cache all executables and instead only want to cache some:
-	// we only cache executables produced for 'go run' (and soon, for 'go tool').
-	//
 	// Special case for linking a test binary: if the only thing we
 	// want the binary for is to run the test, and the test result is cached,
 	// then to avoid the link step, report the link as up-to-date.
@@ -562,7 +566,7 @@ func (b *Builder) useCache(a *Action, actionHash cache.ActionID, target string, 
 	}
 
 	// Check to see if the action output is cached.
-	if file, _, err := cache.GetFile(c, actionHash); err == nil {
+	if file, _, err := cache.GetFile(c, a.outputCacheKey()); err == nil {
 		if a.Mode == "preprocess PGO profile" {
 			// Preprocessed PGO profiles don't embed a build ID, so
 			// skip the build ID lookup.
@@ -763,7 +767,7 @@ func (b *Builder) updateBuildID(a *Action, target string) error {
 			if name == "" {
 				name = a.Package.DefaultExecName()
 			}
-			outputID, _, err := c.PutExecutable(a.actionID, name+cfg.ExeSuffix, r)
+			outputID, _, err := c.PutExecutable(a.outputCacheKey(), name+cfg.ExeSuffix, r)
 			r.Close()
 			a.cachedExecutable = c.OutputFile(outputID)
 			if err == nil && cfg.BuildX {

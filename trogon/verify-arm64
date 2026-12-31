@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Build with the local fork; execute Linux/arm64 code natively or under QEMU.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+engine=$(cd "$here/../../../trogon" && pwd -P)
+src=$(cd "$here/../src" && pwd -P)
+go="$here/go"
+
+bench=false
+if (( $# )); then
+    if [[ $1 != --bench || $# -gt 2 ]]; then
+        echo "Uso: $0 [--bench [diretório]]" >&2
+        exit 2
+    fi
+    bench=true
+    shift
+fi
+
+runner=()
+if [[ -n ${TROGON_QEMU:-} || $(uname -s) != Linux || $(uname -m) != aarch64 ]]; then
+    if $bench; then
+        echo 'O modo --bench requer Linux ARM64 nativo. Use o modo padrão para verificar com QEMU.' >&2
+        exit 2
+    fi
+    echo 'Execução linux/arm64 emulada'
+    qemu=${TROGON_QEMU:-$(command -v qemu-aarch64 || command -v qemu-aarch64-static || true)}
+    if [[ ! -x "$qemu" ]]; then
+        echo 'Indique um executável qemu-aarch64 em TROGON_QEMU ou use Linux arm64.' >&2
+        exit 1
+    fi
+    runner=("$(cd "$(dirname "$qemu")" && pwd -P)/$(basename "$qemu")")
+    "${runner[@]}" -version
+elif [[ $("$go" env GOHOSTARCH) != arm64 ]]; then
+    echo 'Use um compilador ARM64 para execução direta.' >&2
+    exit 2
+else
+    echo 'Execução linux/arm64 nativa'
+fi
+
+out=$(mktemp -d "${TMPDIR:-/tmp}/trogon-arm64.XXXXXXXX")
+out=$(cd "$out" && pwd -P)
+trap 'rm -rf -- "$out"' EXIT
+unset GOOS GOARCH GOARM64
+export GOWORK=off GOFLAGS=''
+"$go" version
+
+# Run subprocess-based codegen checks on the build host. All the remaining
+# tests run as ARM64 binaries, without requiring a system binfmt handler.
+GOEXPERIMENT=simd "$go" -C "$engine" test -count=1 \
+    -run '^Test(NEONKernels|ScalarTierHasNoFusedInstructions)$' ./core/vec
+export GOOS=linux GOARCH=arm64 GOARM64=v8.0
+for experiment in '' simd; do
+    echo "core/vec linux/arm64 GOEXPERIMENT=${experiment:-none}"
+    GOEXPERIMENT=$experiment "$go" -C "$engine" test -c -o "$out/vec.test" ./core/vec
+    "${runner[@]}" "$out/vec.test" -test.short -test.timeout=2m
+done
+
+# Reuse the compiler fixture verbatim, including fallback and alias cases.
+awk '
+    /^const trogonArrayProgram = `/ { sub(/^const trogonArrayProgram = `/, ""); body=1 }
+    body && /^`$/ { done=1; exit }
+    body { print }
+    END { if (!done) exit 1 }
+' "$src/cmd/compile/internal/test/trogonauto_test.go" > "$out/arrays.go"
+for mode in 0 1; do
+    echo "Arrays linux/arm64 trogonauto=$mode"
+    if ! GOEXPERIMENT='' "$go" -C "$src" build -o "$out/arrays" \
+        "-gcflags=-S -d=trogonauto=$mode,ssa/check/on" "$out/arrays.go" 2>"$out/arrays.s"; then
+        cat "$out/arrays.s" >&2
+        exit 1
+    fi
+    awk -v mode="$mode" '
+        /\tVFADD\t/ { add++ }
+        /\tVFSUB\t/ { subtractions++ }
+        /\tVFMUL\t/ { mul++ }
+        /\tVDUP\t/ { dup++ }
+        END {
+            printf "VFADD %d  VFSUB %d  VFMUL %d  VDUP %d\n", add, subtractions, mul, dup
+            if (add != 3*mode || subtractions != 13*mode || mul != 16*mode || dup != 5*mode) exit 1
+        }
+    ' "$out/arrays.s"
+    "${runner[@]}" "$out/arrays"
+    echo "Arredondamento linux/arm64 trogonnofma=1 trogonauto=$mode"
+    GOEXPERIMENT='' "$go" -C "$src" build -o "$out/round" \
+        "-gcflags=-d=trogonauto=$mode,trogonnofma=1,ssa/check/on" ./cmd/compile/internal/test/testdata/trogon/round.go
+    "${runner[@]}" "$out/round"
+done
+
+export GOEXPERIMENT=simd
+echo 'Runtime linux/arm64 trogonruntime'
+"$go" -C "$src" test -c -tags=trogonruntime -o "$out/runtime.test" runtime
+"${runner[@]}" "$out/runtime.test" -test.v -test.timeout=2m \
+    -test.run='^Test(Sizeof|TrogonHeap|TrogonAllocations|TrogonSweepIdle|ReadMetrics|ReadMetricsConsistency|ReadMetricsCumulative)$'
+
+# Start each scheduler test child explicitly. The scheduler reads GODEBUG
+# during process startup and QEMU cannot exec another ARM64 ELF by itself.
+for policy in 0 1 2; do
+    echo "trogonlocked=$policy"
+    GO_TEST_TROGON_LOCKED=$policy GODEBUG=trogonlocked=$policy \
+        "${runner[@]}" "$out/runtime.test" -test.v -test.timeout=2m -test.run='^TestTrogonLocked$'
+done
+"$go" -C "$src/runtime/testdata/testprog" build -tags=trogonruntime -o "$out/testprog" .
+result=$("${runner[@]}" "$out/testprog" SchedMetrics 2>&1) || { echo "$result" >&2; exit 1; }
+if [[ "$result" != OK ]]; then
+    echo "SchedMetrics: $result" >&2
+    exit 1
+fi
+echo 'SchedMetrics OK'
+"$go" -C "$src" test -c -tags=trogonruntime -o "$out/metrics.test" runtime/metrics
+(cd "$src/runtime/metrics" && "${runner[@]}" "$out/metrics.test" -test.v -test.timeout=2m)
+echo 'Verificação linux/arm64 concluída.'
+
+if $bench; then
+    "$here/bench-vectors" "$@"
+fi

@@ -504,6 +504,23 @@ var allDesc = []Description{
 		Kind:        KindUint64,
 	},
 	{
+		Name:        "/sched/trogon/locked/direct:events",
+		Description: "Number of direct handoffs of an idle P to a parked, locked thread while trogonlocked is enabled.",
+		Kind:        KindUint64,
+		Cumulative:  true,
+	},
+	{
+		Name:        "/sched/trogon/locked/fallback:events",
+		Description: "Number of attempted direct handoffs that used the ordinary run queue while trogonlocked is enabled.",
+		Kind:        KindUint64,
+		Cumulative:  true,
+	},
+	{
+		Name:        "/sched/trogon/locked/mode:mode",
+		Description: "The active trogonlocked handoff policy. Zero disables direct handoffs, one enables them, and two also checks for competing work.",
+		Kind:        KindUint64,
+	},
+	{
 		Name:        "/sync/mutex/wait/total:seconds",
 		Description: "Approximate cumulative time goroutines have spent blocked on a sync.Mutex, sync.RWMutex, or runtime-internal lock. This metric is useful for identifying global changes in lock contention. Collect a mutex or block profile using the runtime/pprof package for more detailed contention data.",
 		Kind:        KindFloat64,

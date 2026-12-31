@@ -59,6 +59,12 @@ in the last two paragraphs. If the named output is an existing directory or
 ends with a slash or backslash, then any resulting executables
 will be written to that directory.
 
+The Trogon fork accepts -trogonlinkcache on go build to reuse linked
+executables across output directories in the local Go build cache.
+It only caches ordinary gc executables built without cgo, shared libraries
+or tool wrappers. The only supported linker flag is -w, which omits DWARF
+debug information. Use go clean -cache to clear the cache.
+
 The build flags are shared by the build, clean, get, install, list, run,
 and test commands:
 
@@ -246,6 +252,7 @@ func init() {
 	CmdInstall.Run = runInstall
 
 	CmdBuild.Flag.StringVar(&cfg.BuildO, "o", "", "output file or directory")
+	CmdBuild.Flag.BoolVar(&trogonLinkCache, "trogonlinkcache", false, "cache linked pure-Go executables across output directories")
 
 	AddBuildFlags(CmdBuild, DefaultBuildFlags)
 	AddBuildFlags(CmdInstall, DefaultBuildFlags)
@@ -257,6 +264,7 @@ func init() {
 // (for example, buildV) are in cmd/go/internal/cfg.
 
 var (
+	trogonLinkCache  bool     // cache go build executables in the local disk cache
 	forcedAsmflags   []string // internally-forced flags for cmd/asm
 	forcedGcflags    []string // internally-forced flags for cmd/compile
 	forcedLdflags    []string // internally-forced flags for cmd/link

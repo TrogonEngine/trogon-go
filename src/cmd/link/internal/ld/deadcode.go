@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"internal/buildcfg"
+	"math/bits"
 	"strings"
 	"unicode"
 )
@@ -22,7 +23,7 @@ var _ = fmt.Print
 type deadcodePass struct {
 	ctxt *Link
 	ldr  *loader.Loader
-	wq   heap // work queue, using min-heap for better locality
+	wq   deadcodeQueue
 
 	ifaceMethod        map[methodsig]bool // methods called from reached interface call sites
 	genericIfaceMethod map[string]bool    // names of methods called from reached generic interface call sites
@@ -35,8 +36,54 @@ type deadcodePass struct {
 	mapinitnoop   loader.Sym
 }
 
+// deadcodeQueue visits symbols in increasing index order for locality.
+// Symbols from the same object often have consecutive indices, so keep
+// only the indices of nonempty 64-symbol groups on the min-heap.
+type deadcodeQueue struct {
+	groups   heap
+	words    []uint64
+	revisits heap
+}
+
+func newDeadcodeQueue(n int) deadcodeQueue {
+	// Each group is in the heap at most once, regardless of revisits.
+	nwords := (uint(n) + 63) / 64
+	return deadcodeQueue{groups: make(heap, 0, nwords), words: make([]uint64, nwords)}
+}
+
+func (q *deadcodeQueue) empty() bool { return q.groups.empty() }
+
+func (q *deadcodeQueue) push(s loader.Sym) {
+	i, bit := s/64, uint64(1)<<(s%64)
+	w := q.words[i]
+	if w == 0 {
+		q.groups.push(i)
+	} else if w&bit != 0 {
+		// A reachable type can be queued again when marked UsedInIface.
+		// Preserve both visits, including their order in -dumpdep output.
+		q.revisits.push(s)
+	}
+	q.words[i] = w | bit
+}
+
+func (q *deadcodeQueue) pop() loader.Sym {
+	i := q.groups[0]
+	w := q.words[i]
+	s := i*64 + loader.Sym(bits.TrailingZeros64(w))
+	if !q.revisits.empty() && q.revisits[0] == s {
+		return q.revisits.pop()
+	}
+	w &= w - 1
+	q.words[i] = w
+	if w == 0 {
+		q.groups.pop()
+	}
+	return s
+}
+
 func (d *deadcodePass) init() {
 	d.ldr.InitReachable()
+	d.wq = newDeadcodeQueue(d.ldr.NSym())
 	d.ifaceMethod = make(map[methodsig]bool)
 	d.genericIfaceMethod = make(map[string]bool)
 	if buildcfg.Experiment.FieldTrack {

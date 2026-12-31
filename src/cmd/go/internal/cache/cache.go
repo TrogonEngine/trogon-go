@@ -550,6 +550,11 @@ func (c *DiskCache) PutExecutable(id ActionID, name string, file io.ReadSeeker) 
 	if isNoVerify {
 		file = wrapper.ReadSeeker
 	}
+	if src, ok := file.(*os.File); ok {
+		if out, size, ok := c.cloneExecutable(name, src); ok {
+			return out, size, c.putIndexEntry(id, out, size, !isNoVerify)
+		}
+	}
 	return c.put(id, name, file, !isNoVerify)
 }
 
@@ -607,7 +612,7 @@ func (c *DiskCache) copyFile(file io.ReadSeeker, executableName string, out Outp
 			if !os.IsNotExist(err) {
 				return err
 			}
-			if err := os.Mkdir(name, 0o777); err != nil {
+			if err := os.Mkdir(name, 0o777); err != nil && !os.IsExist(err) {
 				return err
 			}
 			if info, err = os.Stat(name); err != nil {

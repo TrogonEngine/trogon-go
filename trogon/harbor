@@ -6,11 +6,24 @@ root=$(cd "$here/../../.." && pwd -P)
 export GOWORK="$here/harbor.work"
 export GOD3_GFX_BACKEND=${GOD3_GFX_BACKEND:-vulkan}
 opts=()
+if [[ ${TROGON_RUNTIME:-0} == 1 ]]; then
+    opts+=(-tags=trogonruntime)
+fi
+auto=${TROGON_AUTO:-0}
+flags="trogonauto=$auto"
+case ${TROGON_NOFMA:-0} in
+    0) ;;
+    1) flags+=,trogonnofma=1 ;;
+    *) echo 'TROGON_NOFMA deve ser 0 ou 1.' >&2; exit 2 ;;
+esac
+if [[ $auto == 1 || ${TROGON_NOFMA:-0} == 1 ]]; then
+    opts+=("-gcflags=github.com/trogonengine/...=-d=$flags")
+fi
 if [[ ${TROGON_VEC:-1} == 1 ]]; then
-    opts+=(-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonvec=1)
+    opts+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonvec=1,$flags")
 fi
 # Restrict the experiment to the game, leaving the build tools alone.
-if [[ ${TROGON_LOCKED:-0} == 1 ]]; then
+if [[ ${TROGON_LOCKED:-0} == 1 || ${TROGON_LOCKED:-0} == 2 ]]; then
     opts+=(-exec "'$here/run-locked'")
 fi
 exec "$here/go" -C "$root/harbor" run -buildvcs=false "${opts[@]}" . \

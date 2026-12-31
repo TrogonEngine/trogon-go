@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Native controls for explicit SIMD and automatic vectorization.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+go="$here/go"
+export GOWORK=off GOFLAGS=''
+# A checkout of the fork alone can benchmark the compiler in CI.
+with_engine=true
+if [[ ${1:-} == --compiler-only ]]; then with_engine=false; shift; fi
+if (( $# > 1 )); then echo "Uso: $0 [--compiler-only] [diretório]" >&2; exit 2; fi
+arch=$("$go" env GOHOSTARCH)
+case "$(uname -s)/$(uname -m)/$arch" in
+    Linux/aarch64/arm64|Linux/x86_64/amd64) ;;
+    *) echo 'Use o compilador nativo em Linux arm64 ou amd64.' >&2; exit 2 ;;
+esac
+if [[ -n ${TROGON_QEMU:-} || $("$go" env GOHOSTOS GOOS GOARCH) != $'linux\nlinux\n'"$arch" ]]; then
+    echo 'As medições exigem execução local sem QEMU ou compilação cruzada.' >&2
+    exit 2
+fi
+
+mkdir -p "${1:-.}"
+dest=$(mktemp -d "${1:-.}/linux-$arch.XXXXXXXX")
+echo "Resultados $dest"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/trogon-bench.XXXXXXXX")
+tmp=$(cd "$tmp" && pwd -P)
+trap 'rm -rf -- "$tmp"' EXIT
+opts=(-test.run='^$' -test.cpu=1 -test.benchtime=250ms -test.benchmem)
+{
+    echo "execution=native target=linux/$arch start=$(date -u +%FT%TZ)"
+    uname -srm
+    "$go" version
+    "$go" env -json GOHOSTARCH GOHOSTOS GOARM64 GOAMD64
+    echo "GODEBUG=${GODEBUG:-} GOGC=${GOGC:-} GOMEMLIMIT=${GOMEMLIMIT:-}"
+    echo "samples=5 ${opts[*]}"
+    awk '/^(model name|CPU implementer|CPU part|CPU revision|Hardware)[ \t]*:/{if (!seen[$0]++) print}' /proc/cpuinfo
+} > "$dest/environment.txt"
+
+for mode in 0 1; do
+    if $with_engine; then
+        experiment=''
+        if [[ $mode == 1 ]]; then experiment=simd; fi
+        GOEXPERIMENT=$experiment "$go" -C "$here/../../../trogon" test -c -o "$tmp/vec-$mode" ./core/vec
+    fi
+    GOEXPERIMENT='' "$go" -C "$here/../src" test -c -o "$tmp/auto-$mode" \
+        -gcflags="-d=trogonauto=$mode" cmd/compile/internal/test
+done
+(cd "$tmp" && "$go" version -m *-[01]) >> "$dest/environment.txt"
+
+# Alternate which build runs first to reduce warm-up and frequency bias.
+for round in 1 2 3 4 5; do
+    echo "Amostra $round/5"
+    modes=(0 1)
+    if (( round % 2 == 0 )); then modes=(1 0); fi
+    for mode in "${modes[@]}"; do
+        if $with_engine; then
+            "$tmp/vec-$mode" "${opts[@]}" '-test.bench=^Benchmark(TransformDirections|VectorDispatch)$' >> "$dest/vec-$mode.txt"
+        fi
+        "$tmp/auto-$mode" "${opts[@]}" '-test.bench=^BenchmarkTrogonAuto$' >> "$dest/auto-$mode.txt"
+    done
+done
+for log in "$dest"/*-[01].txt; do
+    grep -q '^Benchmark' "$log" || { echo "Sem amostras em $log" >&2; exit 1; }
+done
+echo "completed=$(date -u +%FT%TZ)" >> "$dest/environment.txt"

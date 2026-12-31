@@ -74,7 +74,9 @@ type DebugFlags struct {
 	StaticCopy            int    `help:"print information about missed static copies" concurrent:"ok"`
 	SyncFrames            int    `help:"how many writer stack frames to include at sync points in unified export data" concurrent:"ok"`
 	TailCall              int    `help:"print information about tail calls"`
-	TrogonVec             int    `help:"allow more inlining for small floating-point arrays passed by value" concurrent:"ok"`
+	TrogonAuto            int    `help:"vectorize local float array loops and load float bits directly on AMD64" concurrent:"ok"`
+	TrogonNoFMA           int    `help:"keep implicit floating-point multiply-adds separate, preserving explicit math.FMA" concurrent:"ok"`
+	TrogonVec             int    `help:"inlining for small float arrays: 1=extra credit, 2=bounded PGO credit" concurrent:"ok"`
 	TypeAssert            int    `help:"print information about type assertion inlining"`
 	WB                    int    `help:"print information about write barriers"`
 	ABIWrap               int    `help:"print information about ABI wrapper generation"`

@@ -926,6 +926,16 @@ func (b *Builder) LinkAction(s *modload.Loader, mode, depMode BuildMode, p *load
 			Mode:    "link",
 			Package: p,
 		}
+		// External linkers may consume inputs outside the Go action graph.
+		// The standalone -w switch only omits DWARF. linkActionID includes
+		// the effective flags so full and fast builds never share an entry.
+		flags := p.Internal.Ldflags
+		cacheableFlags := len(flags) == 0 || len(flags) == 1 && flags[0] == "-w"
+		a.CacheExecutable = trogonLinkCache && mode == ModeInstall &&
+			cfg.BuildToolchainName == "gc" && !cfg.BuildContext.CgoEnabled &&
+			(ldBuildmode == "exe" || ldBuildmode == "pie") && !cfg.BuildLinkshared &&
+			cacheableFlags && len(cfg.BuildToolexec) == 0 &&
+			cfg.Getenv("GO_EXTLINK_ENABLED") != "1"
 
 		a1 := b.CompileAction(ModeBuild, depMode, p)
 		a.Actor = ActorFunc((*Builder).link)

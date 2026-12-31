@@ -539,6 +539,24 @@ func initMetrics() {
 				out.scalar = in.schedStats.threads
 			},
 		},
+		"/sched/trogon/locked/direct:events": {
+			compute: func(_ *statAggregate, out *metricValue) {
+				out.kind = metricKindUint64
+				out.scalar = trogonLockedDirect.Load()
+			},
+		},
+		"/sched/trogon/locked/fallback:events": {
+			compute: func(_ *statAggregate, out *metricValue) {
+				out.kind = metricKindUint64
+				out.scalar = trogonLockedFallback.Load()
+			},
+		},
+		"/sched/trogon/locked/mode:mode": {
+			compute: func(_ *statAggregate, out *metricValue) {
+				out.kind = metricKindUint64
+				out.scalar = uint64(trogonLockedMode())
+			},
+		},
 		"/sync/mutex/wait/total:seconds": {
 			compute: func(_ *statAggregate, out *metricValue) {
 				out.kind = metricKindFloat64

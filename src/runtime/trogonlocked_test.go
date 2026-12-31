@@ -10,20 +10,34 @@ import (
 	"internal/testenv"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"testing"
 	"time"
 )
+
+func lockedMetrics() (mode, direct, fallback uint64) {
+	samples := []metrics.Sample{
+		{Name: "/sched/trogon/locked/mode:mode"},
+		{Name: "/sched/trogon/locked/direct:events"},
+		{Name: "/sched/trogon/locked/fallback:events"},
+	}
+	metrics.Read(samples)
+	return samples[0].Value.Uint64(), samples[1].Value.Uint64(), samples[2].Value.Uint64()
+}
 
 // The debug setting is read at process startup. Use an isolated process
 // so the scheduler changes and repeated resizing do not affect other tests.
 func TestTrogonLocked(t *testing.T) {
 	const child = "GO_TEST_TROGON_LOCKED"
-	if os.Getenv(child) != "1" {
+	mode := os.Getenv(child)
+	if mode == "" {
 		testenv.MustHaveExec(t)
-		cmd := testenv.Command(t, testenv.Executable(t), "-test.run=^TestTrogonLocked$", "-test.timeout=45s")
-		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG="+os.Getenv("GODEBUG")+",trogonlocked=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("locked scheduler: %v\n%s", err, out)
+		for _, policy := range []string{"0", "1", "2"} {
+			cmd := testenv.Command(t, testenv.Executable(t), "-test.run=^TestTrogonLocked$", "-test.timeout=45s")
+			cmd.Env = append(os.Environ(), child+"="+policy, "GODEBUG="+os.Getenv("GODEBUG")+",trogonlocked="+policy)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("trogonlocked=%s: %v\n%s", policy, err, out)
+			}
 		}
 		return
 	}
@@ -72,10 +86,22 @@ func TestTrogonLocked(t *testing.T) {
 	}
 	close(quit)
 	<-done
+	got, direct, fallback := lockedMetrics()
+	if want := uint64(mode[0] - '0'); got != want {
+		t.Fatalf("locked mode = %d, want %d", got, want)
+	}
+	if mode == "0" && (direct != 0 || fallback != 0) {
+		t.Fatalf("disabled handoffs: %d direct and %d fallbacks", direct, fallback)
+	}
+	// A direct handoff needs an idle P and a fully parked target, neither
+	// guaranteed on a busy builder. The one-P iterations force fallbacks.
+	if mode != "0" && fallback == 0 {
+		t.Fatal("no fallback recorded")
+	}
 }
 
 // Benchmark the handoff separately from any renderer or OS CPU pressure.
-// Compare the same test executable with GODEBUG=trogonlocked=0 and =1.
+// Compare the same test executable with GODEBUG=trogonlocked=0, =1 and =2.
 func BenchmarkTrogonLocked(b *testing.B) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -88,10 +114,14 @@ func BenchmarkTrogonLocked(b *testing.B) {
 			reply <- struct{}{}
 		}
 	}()
+	_, startDirect, startFallback := lockedMetrics()
 	for b.Loop() {
 		req <- struct{}{}
 		<-reply
 	}
+	_, direct, fallback := lockedMetrics()
+	b.ReportMetric(float64(direct-startDirect)/float64(b.N), "direct/op")
+	b.ReportMetric(float64(fallback-startFallback)/float64(b.N), "fallback/op")
 	close(req)
 	<-reply
 }

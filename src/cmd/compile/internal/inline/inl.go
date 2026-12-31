@@ -179,43 +179,52 @@ func CanInlineFuncs(funcs []*ir.Func, profile *pgoir.Profile) {
 	})
 }
 
-func simdCreditMultiplier(fn *ir.Func) int32 {
+// vectorBudget applies the same allowance at analysis and at the call site.
+// Passing small float arrays by value can materialize intermediates on the
+// stack. Check for these while looking for SIMD parameters. SIMD credit
+// takes precedence, and math arrays never relax the big-caller limit.
+func vectorBudget(fn *ir.Func, budget int32) int32 {
+	allowMath := base.Debug.TrogonVec == 1 && budget == inlineMaxBudget
+	limit := budget
 	for _, field := range fn.Type().RecvParamsResults() {
 		if field.Type.IsSIMD() {
-			return 3
+			return 3 * budget
+		}
+		if allowMath && field.Type.IsArray() && hasMathShape(field.Type) {
+			limit = budget + budget/2
+			allowMath = false
 		}
 	}
-	// Sometimes code uses closures, that do not take simd
-	// parameters, to perform repetitive SIMD operations.
-	// fn.  These really need to be inlined, or the anticipated
-	// awesome SIMD performance will be missed.
+	// A closure can capture SIMD operands without taking SIMD parameters.
 	for _, v := range fn.ClosureVars {
 		if v.Type().IsSIMD() {
-			return 16 // <strike>11</strike> 16 ought to be enough.
+			return 16 * budget
 		}
 	}
-
-	return 1
+	return limit
 }
 
-// vectorBudget applies the same allowance at analysis and at the call site.
-// Small arrays of floats are common vector values. Passing them by value
-// across a call can materialize intermediate arrays on the stack. Give
-// these helpers a bounded extra allowance when explicitly requested.
-// Do not stack this with the SIMD credit or relax the big-caller limit.
-func vectorBudget(fn *ir.Func, budget int32) int32 {
-	if mult := simdCreditMultiplier(fn); mult != 1 {
-		return mult * budget
+// hasMathShape reports whether array t is a small float vector or matrix.
+func hasMathShape(t *types.Type) bool {
+	n, elem := t.NumElem(), t.Elem()
+	if elem.IsFloat() {
+		return n >= 2 && n <= 4 || n == 9 || n == 16
 	}
-	if base.Debug.TrogonVec != 0 && budget == inlineMaxBudget {
+	return (n == 3 || n == 4) && elem.IsArray() && elem.NumElem() == n && elem.Elem().IsFloat()
+}
+
+// In profile mode give math helpers extra credit only at hot sites. Cap it
+// at four times the normal budget to avoid duplicating large matrix kernels
+// across the frame loop. Respect a smaller explicit -d=pgoinlinebudget.
+func hotBudget(fn *ir.Func) int32 {
+	if base.Debug.TrogonVec == 2 && inlineHotMaxBudget > 4*inlineMaxBudget {
 		for _, f := range fn.Type().RecvParamsResults() {
-			t := f.Type
-			if t.IsArray() && t.NumElem() >= 2 && t.NumElem() <= 4 && t.Elem().IsFloat() {
-				return budget + budget/2
+			if f.Type.IsArray() && hasMathShape(f.Type) {
+				return 4 * inlineMaxBudget
 			}
 		}
 	}
-	return budget
+	return inlineHotMaxBudget
 }
 
 // inlineBudget determines the max budget for function 'fn' prior to
@@ -229,13 +238,14 @@ func vectorBudget(fn *ir.Func, budget int32) int32 {
 // happen; changes here merely make inlines possible.
 func inlineBudget(fn *ir.Func, profile *pgoir.Profile, relaxed bool, verbose bool) int32 {
 	// Update the budget for profile-guided inlining.
-	budget := vectorBudget(fn, inlineMaxBudget)
-
+	var budget int32
 	if IsPgoHotFunc(fn, profile) {
-		budget = inlineHotMaxBudget
+		budget = hotBudget(fn)
 		if verbose {
 			fmt.Printf("hot-node enabled increased budget=%v for func=%v\n", budget, ir.PkgFuncName(fn))
 		}
+	} else {
+		budget = vectorBudget(fn, inlineMaxBudget)
 	}
 	if relaxed {
 		budget += inlheur.BudgetExpansion(inlineMaxBudget)
@@ -999,16 +1009,13 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		maxCost = inlineBigFunctionMaxCost
 	}
 
-	vectorMaxCost := vectorBudget(callee, maxCost)
-
+	baseCost := maxCost
 	if callee.ClosureParent != nil {
 		maxCost *= 2           // favor inlining closures
 		if closureCalledOnce { // really favor inlining the one call to this closure
 			maxCost = max(maxCost, inlineClosureCalledOnceCost)
 		}
 	}
-
-	maxCost = max(maxCost, vectorMaxCost)
 
 	metric := callee.Inl.Cost
 	if inlheur.Enabled() {
@@ -1018,9 +1025,19 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		}
 	}
 
-	lineOffset := pgoir.NodeLineOffset(n, caller)
-	csi := pgoir.CallSiteInfo{LineOffset: lineOffset, Caller: caller}
-	_, hot := candHotEdgeMap[csi]
+	// Most calls already fit. Only inspect the signature and captures if
+	// extra credit can change the decision or the reported rejection limit.
+	if metric > maxCost {
+		maxCost = max(maxCost, vectorBudget(callee, baseCost))
+	}
+
+	// Even cheap calls need their hot flag, but without profile edges
+	// there's no need to resolve either source position.
+	hot := false
+	if len(candHotEdgeMap) != 0 {
+		lineOffset := pgoir.NodeLineOffset(n, caller)
+		_, hot = candHotEdgeMap[pgoir.CallSiteInfo{LineOffset: lineOffset, Caller: caller}]
+	}
 
 	if metric <= maxCost {
 		// Simple case. Function is already cheap enough.
@@ -1044,8 +1061,8 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		return false, maxCost, metric, false
 	}
 
-	if metric > inlineHotMaxBudget {
-		return false, inlineHotMaxBudget, metric, false
+	if budget := hotBudget(callee); metric > budget {
+		return false, budget, metric, false
 	}
 
 	if !base.PGOHash.MatchPosWithInfo(n.Pos(), "inline", nil) {
@@ -1367,7 +1384,7 @@ func PostProcessCallSites(profile *pgoir.Profile) {
 	if base.Debug.DumpInlCallSiteScores != 0 {
 		budgetCallback := func(fn *ir.Func, prof *pgoir.Profile) (int32, bool) {
 			v := inlineBudget(fn, prof, false, false)
-			return v, v == inlineHotMaxBudget
+			return v, v == hotBudget(fn)
 		}
 		inlheur.DumpInlCallSiteScores(profile, budgetCallback)
 	}

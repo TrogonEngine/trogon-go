@@ -134,6 +134,7 @@ func mallocStub(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 	}
 
 	// Actually do the allocation.
+	trogonAccountMalloc(size)
 	return inlinedMalloc(mp, size, typ, needzero)
 }
 

@@ -1,0 +1,94 @@
+[!compiler:gc] skip
+[short] skip
+env CGO_ENABLED=0
+env GO_EXTLINK_ENABLED=0
+env GOFLAGS=-buildvcs=false
+env GOCACHE=$WORK/gocache
+mkdir $GOCACHE first second
+
+# The opt-in cache works for directory and file outputs. Each result must
+# be an independent copy with the normal build ID and execute permissions.
+go build -x -trogonlinkcache -o first/ ./app ./other
+stderr -count=2 '[/\\]link(\.exe)? -o '
+go build -x -trogonlinkcache -o second/ ./app ./other
+! stderr '[/\\]link(\.exe)? -o '
+cmp first/app$GOEXE second/app$GOEXE
+cmp first/other$GOEXE second/other$GOEXE
+exec ./second/app$GOEXE
+stdout '^original$'
+cp payload second/app$GOEXE
+go build -x -trogonlinkcache -o copy$GOEXE ./app
+! stderr '[/\\]link(\.exe)? -o '
+cmp copy$GOEXE first/app$GOEXE
+
+# An unflagged build links normally and produces an identical executable.
+go build -x -o uncached$GOEXE ./app
+stderr '[/\\]link(\.exe)? -o '
+cmp copy$GOEXE uncached$GOEXE
+
+# An embedded asset affects only its own binary.
+cp payload app/message
+go build -x -trogonlinkcache -o third/ ./app ./other
+stderr -count=1 '[/\\]link(\.exe)? -o '
+exec ./third/app$GOEXE
+stdout '^changed$'
+cmp third/other$GOEXE first/other$GOEXE
+
+# Editing one main package doesn't invalidate the unrelated executable.
+cp replacement other/main.go
+go build -x -trogonlinkcache -o fourth/ ./app ./other
+stderr -count=1 '[/\\]link(\.exe)? -o '
+cmp fourth/app$GOEXE third/app$GOEXE
+exec ./fourth/other$GOEXE
+stdout '^updated$'
+
+# Force a complete rebuild even when both results are in the cache.
+go build -a -x -trogonlinkcache -o rebuilt$GOEXE ./other
+stderr '[/\\]link(\.exe)? -o '
+
+# Omitting DWARF keeps a separate executable without invalidating
+# compiled packages or replacing the full build.
+go build -x -trogonlinkcache -ldflags=-w -o fast$GOEXE ./app
+stderr '[/\\]link(\.exe)? -o '
+! stderr '[/\\]compile(\.exe)? -o .* -p (runtime|fmt) '
+go build -x -trogonlinkcache -ldflags=-w -o fast2$GOEXE ./app
+! stderr '[/\\]link(\.exe)? -o '
+cmp fast$GOEXE fast2$GOEXE
+exec ./fast2$GOEXE
+stdout '^changed$'
+go build -x -trogonlinkcache -o full$GOEXE ./app
+! stderr '[/\\]link(\.exe)? -o '
+cmp full$GOEXE fourth/app$GOEXE
+
+# Other linker options must still bypass the cache, even alongside -w.
+go build -trogonlinkcache '-ldflags=-w -s' -o both$GOEXE ./app
+go build -x -trogonlinkcache '-ldflags=-w -s' -o both2$GOEXE ./app
+stderr '[/\\]link(\.exe)? -o '
+go build -trogonlinkcache -ldflags=-s -o stripped$GOEXE ./app
+go build -x -trogonlinkcache -ldflags=-s -o stripped2$GOEXE ./app
+stderr '[/\\]link(\.exe)? -o '
+
+-- go.mod --
+module example.org/project
+
+go 1.25
+-- app/main.go --
+package main
+import (
+	_ "embed"
+	"fmt"
+)
+//go:embed message
+var msg string
+func main() { fmt.Print(msg) }
+-- app/message --
+original
+-- payload --
+changed
+-- other/main.go --
+package main
+func main() {}
+-- replacement --
+package main
+import "fmt"
+func main() { fmt.Println("updated") }

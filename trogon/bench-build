@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Time full, unchanged and edited development builds without editing the checkout."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import tempfile
+import time
+
+here = Path(__file__).resolve().parent
+root = here.parents[2]
+env = dict(os.environ, GOFLAGS="", GOWORK="off")
+sources = {
+    "studio": root / "trogon/editor/cmd/studio/main.go",
+    "harbor": root / "harbor/main.go",
+    "mcp-bridge": root / "trogon/agents/cmd/mcp-bridge/main.go",
+}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--compare", action="store_true",
+                    help="alternate full and fast edit builds using the same cache")
+args = parser.parse_args()
+target = env.get("TROGON_TARGET") or "all"
+if target != "all" and target not in sources:
+    parser.error("TROGON_TARGET must be all, studio, harbor or mcp-bridge")
+tools = list(sources) if target == "all" else [target]
+edited = tools[0]
+
+
+def measure(label, scratch, mode, flags=""):
+    with tempfile.TemporaryDirectory(dir=scratch) as dest:
+        start = time.perf_counter()
+        subprocess.run([here / "dev-build", dest], env=dict(env, GOFLAGS=flags, TROGON_FAST=mode),
+                       check=True, stdout=subprocess.DEVNULL)
+        seconds = time.perf_counter() - start
+        print(f"TROGON_FAST={mode} {label} {seconds:.3f} s", flush=True)
+        package, = Path(dest).glob("dev.*")
+        hashes = {}
+        for tool in tools:
+            with (package / (tool + suffix)).open("rb") as f:
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                hashes[tool] = digest.digest()
+        return seconds, hashes
+
+
+subprocess.run([here / "go", "version"], check=True, env=env)
+suffix = subprocess.check_output([here / "go", "env", "GOEXE"], env=env, text=True).strip()
+print("GOMAXPROCS", env.get("GOMAXPROCS", "auto"),
+      "TROGON_LINKCACHE", env.get("TROGON_LINKCACHE", "1"), "TROGON_TARGET", target)
+with tempfile.TemporaryDirectory(prefix="trogon-build-") as temp:
+    scratch = Path(temp).resolve()
+    env["GOCACHE"] = str(scratch / "cache")
+    modes = ["0", "1"] if args.compare else [env.get("TROGON_FAST") or "0"]
+    original = {}
+    for i, mode in enumerate(modes):
+        _, original[mode] = measure("switch" if i else "cold", scratch, mode)
+        samples = []
+        for j in range(3):
+            seconds, hashes = measure(f"warm {j + 1}", scratch, mode)
+            if hashes != original[mode]:
+                raise SystemExit("Unchanged builds produced different binaries")
+            samples.append(seconds)
+        print(f"TROGON_FAST={mode} warm median {statistics.median(samples):.3f} s")
+
+    # Every round must force a new link. Use the same source in both modes.
+    source = sources[edited]
+    initial = source.read_bytes()
+    edit = scratch / "edit.go"
+    overlay = scratch / "overlay.json"
+    overlay.write_text(json.dumps({"Replace": {str(source): str(edit)}}))
+    timings = {mode: [] for mode in modes}
+    for i in range(6 if args.compare else 1):
+        edit.write_bytes(initial + f'\nvar trogonBuildTimeProbe = "edit {i}"\n'.encode())
+        for mode in (modes if i % 2 == 0 else reversed(modes)):
+            seconds, hashes = measure(f"{edited} edit {i + 1}", scratch, mode, f'"-overlay={overlay}"')
+            changed = [name for name in tools if hashes[name] != original[mode][name]]
+            if changed != [edited]:
+                raise SystemExit(f"Unexpected changed binaries: {changed}")
+            timings[mode].append(seconds)
+    for mode, values in timings.items():
+        print(f"TROGON_FAST={mode} edit median {statistics.median(values):.3f} s")
+    print(f"Verified all warm copies and isolated {edited} edits.")

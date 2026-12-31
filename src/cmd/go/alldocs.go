@@ -103,6 +103,12 @@
 // ends with a slash or backslash, then any resulting executables
 // will be written to that directory.
 //
+// The Trogon fork accepts -trogonlinkcache on go build to reuse linked
+// executables across output directories in the local Go build cache.
+// It only caches ordinary gc executables built without cgo, shared libraries
+// or tool wrappers. The only supported linker flag is -w, which omits DWARF
+// debug information. Use go clean -cache to clear the cache.
+//
 // The build flags are shared by the build, clean, get, install, list, run,
 // and test commands:
 //

@@ -1,0 +1,67 @@
+name: Trogon Go
+
+on:
+  push:
+    branches: [trogon]
+  pull_request:
+    branches: [trogon]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build the fork from this checkout
+        run: |
+          ./trogon/build.bash
+          ./trogon/go version
+          test "$(./trogon/go env GOHOSTARCH)" = "${{ matrix.arch }}"
+          test "$(./trogon/go env GOARCH)" = "${{ matrix.arch }}"
+      - name: Test generated SSA, vectorization and profile-guided inlining
+        run: |
+          ./trogon/go -C src test -count=1 -run '^TestGeneratedFilesUpToDate$' cmd/compile/internal/ssa
+          ./trogon/go -C src test -count=1 -short cmd/compile/internal/ssa cmd/compile/internal/inline/... simd/archsimd
+          ./trogon/go -C src test -count=1 -v -run '^TestTrogon' cmd/compile/internal/test
+          ./trogon/go -C src test -count=1 -run '^Test$/^codegen$/^simd(_broadcast)?\.go$|^Test$/^simd$/^scalar_broadcast\.go$' cmd/internal/testdir
+      - name: Test executable caching and linker metadata
+        run: |
+          # cmd/go tests use the test binary as the Go driver. Match the
+          # bootstrap compiler's version string, including its experiments.
+          GOEXPERIMENT='' ./trogon/go -C src test -count=1 -run '^TestScript$/^build_(trogon_linkcache|cache_link|cache_compile)$|^TestDocsUpToDate$' cmd/go
+          GOEXPERIMENT='' ./trogon/go -C src test -count=1 -short cmd/go/internal/cache cmd/go/internal/work
+          ./trogon/go -C src test -count=1 -run '^Test(Deadcode|DeadcodeQueue|Heap|WalkFuncsOrder|InlinedRoutineCallFileLine|InlinedRoutineArgsVars|VarDeclLine|SubprogramDeclFileLine|PackageNameAttr)$' cmd/link/internal/ld
+      - name: Test the default and instrumented runtimes
+        run: |
+          for tags in '' trogonruntime; do
+            ./trogon/go -C src test -count=1 -tags="$tags" -v \
+              -run '^Test(Trogon.*|Sizeof|ReadMetrics|ReadMetricsConsistency|ReadMetricsCumulative)$' runtime
+            ./trogon/go -C src test -count=1 -tags="$tags" runtime/metrics
+          done
+      - name: Measure native array operations with and without vectorization
+        run: ./trogon/bench-vectors --compiler-only "$RUNNER_TEMP/measurements"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trogon-go-linux-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: error
+          retention-days: 14

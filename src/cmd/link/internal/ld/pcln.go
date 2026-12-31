@@ -83,7 +83,7 @@ func makePclntab(ctxt *Link, container loader.Bitmap) (*pclntab, []*sym.Compilat
 	// Gather some basic stats and info.
 	seenCUs := make(map[*sym.CompilationUnit]struct{})
 	compUnits := []*sym.CompilationUnit{}
-	funcs := []loader.Sym{}
+	funcs := make([]loader.Sym, 0, len(ctxt.Textp))
 
 	for _, s := range ctxt.Textp {
 		if !emitPcln(ctxt, s, container) {
@@ -197,6 +197,8 @@ func genInlTreeSym(ctxt *Link, cu *sym.CompilationUnit, fi loader.FuncInfo, arch
 	ldr.SetAttrReachable(its, true)
 	ldr.SetSymAlign(its, 4) // it has 32-bit fields
 	ninl := fi.NumInlTree()
+	const size = 16 // runtime.inlinedCall
+	inlTreeSym.Grow(int64(ninl) * size)
 	for i := 0; i < int(ninl); i++ {
 		call := fi.InlTree(i)
 		nameOff, ok := nameOffsets[call.Func]
@@ -223,7 +225,6 @@ func genInlTreeSym(ctxt *Link, cu *sym.CompilationUnit, fi loader.FuncInfo, arch
 		}
 
 		// Construct runtime.inlinedCall value.
-		const size = 16
 		inlTreeSym.SetUint8(arch, int64(i*size+0), uint8(funcID))
 		// Bytes 1-3 are unused.
 		inlTreeSym.SetUint32(arch, int64(i*size+4), nameOff)
@@ -291,11 +292,11 @@ func (state *pclntab) generatePCHeader(ctxt *Link) {
 // function and inlined function.
 func walkFuncs(ctxt *Link, funcs []loader.Sym, f func(loader.Sym)) {
 	ldr := ctxt.loader
-	seen := make(map[loader.Sym]struct{})
+	seen := loader.MakeBitmap(ldr.NSym())
 	for _, s := range funcs {
-		if _, ok := seen[s]; !ok {
+		if !seen.Has(s) {
 			f(s)
-			seen[s] = struct{}{}
+			seen.Set(s)
 		}
 
 		fi := ldr.FuncInfo(s)
@@ -305,9 +306,9 @@ func walkFuncs(ctxt *Link, funcs []loader.Sym, f func(loader.Sym)) {
 		fi.Preload()
 		for i, ni := 0, fi.NumInlTree(); i < int(ni); i++ {
 			call := fi.InlTree(i).Func
-			if _, ok := seen[call]; !ok {
+			if !seen.Has(call) {
 				f(call)
-				seen[call] = struct{}{}
+				seen.Set(call)
 			}
 		}
 	}
@@ -476,10 +477,12 @@ func (state *pclntab) generatePctab(ctxt *Link, funcs []loader.Sym) {
 	// that way no real offsets can be zero.
 	size := int64(1)
 
-	// Walk the functions, finding offset to store each pcdata.
-	seen := make(map[loader.Sym]struct{})
+	// Keep only the ordered list of referenced symbols for the late
+	// writer. The temporary bitmap can be released after this pass.
+	seen := loader.MakeBitmap(ldr.NSym())
+	ordered := make([]loader.Sym, 0, len(funcs))
 	saveOffset := func(pcSym loader.Sym) {
-		if _, ok := seen[pcSym]; !ok {
+		if !seen.Has(pcSym) {
 			datSize := ldr.SymSize(pcSym)
 			if datSize != 0 {
 				ldr.SetSymValue(pcSym, size)
@@ -488,7 +491,8 @@ func (state *pclntab) generatePctab(ctxt *Link, funcs []loader.Sym) {
 				ldr.SetSymValue(pcSym, 0)
 			}
 			size += datSize
-			seen[pcSym] = struct{}{}
+			seen.Set(pcSym)
+			ordered = append(ordered, pcSym)
 		}
 	}
 	var pcsp, pcline, pcfile, pcinline loader.Sym
@@ -520,7 +524,7 @@ func (state *pclntab) generatePctab(ctxt *Link, funcs []loader.Sym) {
 	writePctab := func(ctxt *Link, s loader.Sym) {
 		ldr := ctxt.loader
 		sb := ldr.MakeSymbolUpdater(s)
-		for sym := range seen {
+		for _, sym := range ordered {
 			sb.SetBytesAt(ldr.SymValue(sym), ldr.Data(sym))
 		}
 	}
@@ -533,7 +537,7 @@ func (state *pclntab) generateFuncdata(ctxt *Link, funcs []loader.Sym, inlsyms m
 	ldr := ctxt.loader
 
 	// Walk the functions and collect the funcdata.
-	seen := make(map[loader.Sym]struct{}, len(funcs))
+	seen := loader.MakeBitmap(ldr.NSym())
 	fdSyms := make([]loader.Sym, 0, len(funcs))
 	fd := []loader.Sym{}
 	for _, s := range funcs {
@@ -542,15 +546,15 @@ func (state *pclntab) generateFuncdata(ctxt *Link, funcs []loader.Sym, inlsyms m
 			continue
 		}
 		fi.Preload()
-		fd := funcData(ldr, s, fi, inlsyms[s], fd)
+		fd = funcData(ldr, s, fi, inlsyms[s], fd)
 		for j, fdSym := range fd {
 			if ignoreFuncData(ldr, s, j, fdSym) {
 				continue
 			}
 
-			if _, ok := seen[fdSym]; !ok {
+			if !seen.Has(fdSym) {
 				fdSyms = append(fdSyms, fdSym)
-				seen[fdSym] = struct{}{}
+				seen.Set(fdSym)
 			}
 		}
 	}

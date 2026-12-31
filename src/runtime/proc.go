@@ -1150,13 +1150,26 @@ func ready(gp *g, traceskip int, next bool) {
 	// If the target is wired to a parked M, avoid waking an unrelated
 	// M just to transfer an idle P to the target. Keep mp acquired until
 	// the recipient owns that P, as in wakep.
-	if debug.trogonlocked == 1 && next && gp.lockedm != 0 && mp.locks == 1 && tryReadyLocked(gp) {
-		releasem(mp)
-		return
+	if trogonLockedMode() != 0 && next && gp.lockedm != 0 && mp.locks == 1 {
+		if tryReadyLocked(gp) {
+			trogonLockedDirect.Add(1)
+			releasem(mp)
+			return
+		}
+		trogonLockedFallback.Add(1)
 	}
 	runqput(mp.p.ptr(), gp, next)
 	wakep()
 	releasem(mp)
+}
+
+var trogonLockedDirect, trogonLockedFallback atomic.Uint64
+
+func trogonLockedMode() int32 {
+	if debug.trogonlocked == 1 || debug.trogonlocked == 2 {
+		return debug.trogonlocked
+	}
+	return 0
 }
 
 // tryReadyLocked is called after the transition to _Grunnable and before
@@ -1181,6 +1194,14 @@ func tryReadyLocked(gp *g) bool {
 	}
 	lock(&sched.lock)
 	if sched.gcwaiting.Load() || sched.disable.user {
+		unlock(&sched.lock)
+		return false
+	}
+	// In adaptive mode, leave the last idle P to the ordinary scheduler
+	// if other work is queued or a worker is needed to look for work.
+	// Make this decision under the same lock as pidleget.
+	if debug.trogonlocked == 2 && sched.npidle.Load() == 1 &&
+		(sched.needspinning.Load() != 0 || !sched.runq.empty() || !runqempty(getg().m.p.ptr())) {
 		unlock(&sched.lock)
 		return false
 	}
@@ -3321,12 +3342,12 @@ func stoplockedm() {
 	// startlockedm can send a wakeup before this M reaches mPark.
 	// The parked M owns both stores so a wakeup delivered early cannot
 	// leave a stale flag behind when the thread is unlocked or reused.
-	if debug.trogonlocked == 1 {
+	if trogonLockedMode() != 0 {
 		gp.m.lockedParked.Store(true)
 	}
 	// Wait until another thread schedules lockedg again.
 	mPark()
-	if debug.trogonlocked == 1 {
+	if trogonLockedMode() != 0 {
 		gp.m.lockedParked.Store(false)
 	}
 	status := readgstatus(gp.m.lockedg.ptr())
@@ -4589,6 +4610,7 @@ func gdestroy(gp *g) {
 	gp.waitreason = waitReasonZero
 	gp.param = nil
 	gp.labels = nil
+	gp.trogonAlloc = trogonAllocState{}
 	gp.timer = nil
 	gp.bubble = nil
 	gp.fipsOnlyBypass = false
