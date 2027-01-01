@@ -37,6 +37,14 @@ jobs:
           ./trogon/go version
           test "$(./trogon/go env GOHOSTARCH)" = "${{ matrix.arch }}"
           test "$(./trogon/go env GOARCH)" = "${{ matrix.arch }}"
+      - name: Check native entry, callbacks and GC with cgo disabled
+        # Each runner matches the fixture architecture. Use its native ELF
+        # linker even when the image has only versioned LLVM executables.
+        env:
+          LLD: ld
+        run: |
+          ./trogon/go -C src test -count=1 -gcflags=runtime/native=-d=checkptr=2 runtime/native/...
+          ./trogon/verify-entry "${{ matrix.arch }}"
       - name: Test generated SSA, vectorization and profile-guided inlining
         run: |
           ./trogon/go -C src test -count=1 -run '^TestGeneratedFilesUpToDate$' cmd/compile/internal/ssa

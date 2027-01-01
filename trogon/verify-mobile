@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Cross-link both reference apps without a target SDK or C compiler.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+engine=$(cd "$here/../../../trogon" && pwd -P)
+go="$here/go"
+out=$(mktemp -d "${TMPDIR:-/tmp}/trogon-mobile.XXXXXXXX")
+trap 'rm -rf -- "$out"' EXIT
+"$here/verify-shared" --android-only
+
+export CGO_ENABLED=0 CC="$out/no-cc" GOFLAGS='' GOWORK="$engine/go.work"
+# GNU ar can also pack the object for inspection on Linux. The actual
+# Apple package uses the SDK's archiver to generate a Mach-O symbol index.
+ar=${TROGON_AR:-$(command -v llvm-ar || command -v ar)}
+pkg=github.com/trogonengine/platform/examples/ios
+opts=(-mod=readonly -trimpath -buildmode=c-archive -tags=trogonios,trogon_build_release)
+ios() {
+    GOOS=ios GOARCH=arm64 "$go" -C "$engine" "$@"
+}
+deps=$(ios list "${opts[@]}" -deps \
+    -f '{{if or .CgoFiles (eq .ImportPath "runtime/cgo") (eq .ImportPath "runtime/native") (and .Module (or (eq .Module.Path "github.com/trogonengine/goffi") (eq .Module.Path "github.com/go-webgpu/goffi")))}}{{.ImportPath}}{{if .CgoFiles}} {{.CgoFiles}}{{end}}{{end}}' "$pkg")
+[[ $deps == runtime/native ]] || { printf 'Expected runtime/native alone among native providers, got\n%s\n' "$deps" >&2; exit 1; }
+for sdk in iphoneos iphonesimulator; do
+    ios build "${opts[@]}" "-ldflags=-trogonios=$sdk -trogoniosmin=15.2 '-extar=$ar'" \
+        -o "$out/$sdk.a" "$pkg"
+    [[ $("$ar" t "$out/$sdk.a") == go.o ]]
+    "$ar" p "$out/$sdk.a" go.o > "$out/go.o"
+    GOWORK=off "$go" -C "$here/../src" run "$here/nativeentry/testdata/archive.go" "$sdk" "$out/go.o"
+done
+printf 'package main\nfunc main() {}\n' > "$out/nohook.go"
+reject() {
+    local reason=$1
+    shift
+    if ios build "${opts[@]}" -o "$out/reject.a" "$@" > "$out/log" 2>&1 ||
+       ! grep -Fq "$reason" "$out/log"; then
+        echo "Expected rejection containing $reason" >&2
+        cat "$out/log" >&2
+        exit 1
+    fi
+}
+reject 'requires runtime/trogonios' "$out/nohook.go"
+reject 'requires an iOS ARM64 c-archive' "$pkg"
+reject 'requires an iOS ARM64 c-archive' -ldflags=-trogonios=macosx "$pkg"
+reject 'dynamic linking required on ios' "-ldflags=-trogonios=iphoneos -d" "$pkg"
+reject 'invalid version' "-ldflags=-trogonios=iphoneos -trogoniosmin=15.bad" "$pkg"
+echo 'PASS iOS startup provider, destination, dynamic linking and minimum version checks'

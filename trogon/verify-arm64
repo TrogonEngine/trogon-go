@@ -50,6 +50,19 @@ export GOWORK=off GOFLAGS=''
 GOEXPERIMENT=simd "$go" -C "$engine" test -count=1 \
     -run '^Test(NEONKernels|ScalarTierHasNoFusedInstructions)$' ./core/vec
 export GOOS=linux GOARCH=arm64 GOARM64=v8.0
+if [[ ${TROGON_NATIVE_CALLS:-0} != 0 ]]; then
+    # The native runtime requires the glibc dynamic loader.
+    # Keep the existing static QEMU checks usable without an ARM64 sysroot.
+    echo 'Native draw callbacks linux/arm64'
+    case $TROGON_NATIVE_CALLS in
+        1) tags=trogonnative ;;
+        2) tags=trogonnative,trogonimmediate ;;
+        *) echo 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' >&2; exit 2 ;;
+    esac
+    GOWORK="$engine/go.work" "$go" -C "$engine" test -c -mod=readonly -tags="$tags" \
+        -o "$out/native.test" github.com/trogonengine/gpu/internal/hal/vulkan/vk
+    "${runner[@]}" "$out/native.test" -test.v -test.timeout=2m -test.run='^Test(TrogonNative|TrogonScopeIndirect|CmdList)'
+fi
 for experiment in '' simd; do
     echo "core/vec linux/arm64 GOEXPERIMENT=${experiment:-none}"
     GOEXPERIMENT=$experiment "$go" -C "$engine" test -c -o "$out/vec.test" ./core/vec

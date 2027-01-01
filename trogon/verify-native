@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Audit the actual package graph for every desktop consumer. Mobile checks
+# use their own build modes and tags in verify-mobile and verify-shared.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+cd "$here/../../.."
+unset GOWORK
+export CC=/no/cc CGO_ENABLED=0 GOFLAGS=''
+# Package selection and module selection are separate. Old dependencies
+# can still request a provider that no selected source imports.
+graph() {
+    local dir=$1 modules
+    modules=$("$here/go" -C "$dir" mod graph)
+    if grep -E 'github.com/(trogonengine|go-webgpu)/goffi(@|/| |$)' <<<"$modules"; then
+        echo "$dir: unwanted module in the graph" >&2
+        exit 1
+    fi
+    echo "PASS module graph $dir ${GOWORK:-auto}"
+}
+for dir in trogon harbor harbor/studio forks/gpu forks/platform forks/audio; do
+    graph "$dir"
+done
+for dir in ui canopy-flight waterworks village gogpu; do
+    if [[ -f "$dir/go.work" ]]; then graph "$dir"; fi
+done
+GOWORK="$here/dev.work" graph trogon
+GOWORK="$here/harbor.work" graph harbor
+if grep -rEn --include='*.go' --include='*.s' --include='*.h' \
+    'Adapted for Trogon Native|github.com/(trogonengine|go-webgpu)/goffi|import "C"|"runtime/cgo"' \
+    "$here/../src/runtime/native"; then
+    echo 'Unexpected external native implementation' >&2
+    exit 1
+fi
+audit() {
+    local dir=$1 expected=$2 deps bad
+    shift 2
+    deps=$("$here/go" -C "$dir" list -mod=readonly -deps \
+        -f '{{.ImportPath}}{{if .Module}} {{.Module.Path}}{{end}}{{if .CgoFiles}} cgo-files{{end}}' "$@")
+    bad=$(grep -E '(^| )github.com/(trogonengine|go-webgpu)/goffi(/| |$)|^runtime/cgo( |$)| cgo-files$' <<<"$deps" || true)
+    if [[ -n $bad ]]; then
+        printf '%s/%s %s: unexpected native dependencies\n%s\n' "$GOOS" "$GOARCH" "$dir" "$bad" >&2
+        exit 1
+    fi
+    if grep -Eq '^runtime/native(/|$)' <<<"$deps"; then
+        [[ $expected == native ]] || { echo "$dir: unexpected runtime/native in $*" >&2; exit 1; }
+    else
+        [[ $expected == static ]] || { echo "$dir: missing runtime/native in $*" >&2; exit 1; }
+    fi
+    printf 'PASS %s/%s %s %s %s\n' "$GOOS" "$GOARCH" "$dir" "$expected" "$*"
+}
+for GOOS in linux windows darwin; do
+    for GOARCH in amd64 arm64; do
+        export GOOS GOARCH
+        audit trogon native ./editor/cmd/studio
+        if [[ $GOOS == linux ]]; then
+            for tags in trogonnative trogonnative,trogonimmediate; do
+                audit trogon native -tags="$tags" ./editor/cmd/studio
+                audit harbor native -tags="$tags" .
+            done
+        fi
+        if [[ $GOARCH == amd64 && $GOOS != darwin ]]; then
+            audit trogon native ./steam/...
+        else
+            audit trogon static ./steam/...
+        fi
+        audit harbor native .
+        audit harbor/studio native .
+        for backend in gpu platform; do
+            audit "forks/$backend" native .
+        done
+        # WASAPI uses Windows system calls directly.
+        if [[ $GOOS == windows ]]; then
+            audit forks/audio static .
+        else
+            audit forks/audio native .
+        fi
+    done
+done
+GOOS=linux GOARCH=amd64 audit trogon static -tags=nullbackend ./cmd/headless
+GOOS=js GOARCH=wasm audit trogon static ./cmd/headless

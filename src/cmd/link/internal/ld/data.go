@@ -975,7 +975,7 @@ func dynrelocsym(ctxt *Link, s loader.Sym) {
 		if r.Weak() && !ldr.AttrReachable(rSym) {
 			continue
 		}
-		if ctxt.BuildMode == BuildModePIE && ctxt.LinkMode == LinkInternal {
+		if target.IsInternalPIC() {
 			// It's expected that some relocations will be done
 			// later by relocsym (R_TLS_LE, R_ADDROFF), so
 			// don't worry if Adddynrel returns false.
@@ -1781,6 +1781,9 @@ func (ctxt *Link) dodata(symGroupType []sym.SymKind) {
 	// Create *sym.Section objects and assign symbols to sections for
 	// data/rodata (and related) symbols.
 	state.allocateDataSections(ctxt)
+	if ctxt.relr != nil {
+		ctxt.finishRELR()
+	}
 
 	state.allocateSEHSections(ctxt)
 

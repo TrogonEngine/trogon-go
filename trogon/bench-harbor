@@ -57,7 +57,7 @@ if [[ $1 == build ]]; then
     esac
     "$go" tool compile -d help | grep 'trogonappend ' >/dev/null || fail 'Rebuild the fork compiler first.'
     "$go" -C "$root/harbor" list -mod=readonly -m -f '{{.Path}} {{.Dir}}' \
-        github.com/trogonengine/{trogon,gpu,audio,platform,goffi} >"$package/modules.txt"
+        github.com/trogonengine/{trogon,gpu,audio,platform} >"$package/modules.txt"
     for m in trogon gpu platform audio; do
         dir="$root/forks/$m"
         if [[ $m == trogon ]]; then dir="$root/trogon"; fi
@@ -75,13 +75,24 @@ if [[ $1 == build ]]; then
         inputs+=(walk.pprof)
     fi
     flags=(-mod=readonly -buildvcs=false "-pgo=$profile")
+    tags=
+    case ${TROGON_NATIVE_CALLS:-0} in
+        0) ;;
+        1|2)
+            target=$("$go" env GOOS GOARCH)
+            [[ $target == $'linux\namd64' || $target == $'linux\narm64' ]] || fail 'TROGON_NATIVE_CALLS requires linux/amd64 or linux/arm64.'
+            tags=trogonnative
+            if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonimmediate; fi ;;
+        *) fail 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' ;;
+    esac
     case ${TROGON_ORDER:-0} in
         0) ;;
         1)
             bash "$here/check-order" "$root/harbor" "$GOWORK"
-            flags+=(-tags=trogonorder) ;;
+            tags=${tags:+$tags,}trogonorder ;;
         *) fail 'TROGON_ORDER must be 0 or 1.' ;;
     esac
+    if [[ -n $tags ]]; then flags+=("-tags=$tags"); fi
     # A later -gcflags replaces all options for its matching package.
     # Preserve the same cap in each package-specific exception below.
     budget=${TROGON_PGO_BUDGET:-}
@@ -99,6 +110,7 @@ if [[ $1 == build ]]; then
     "$go" -C "$root/harbor" build "${flags[@]}" -o "$package/harbor" .
     "$package/harbor" -stage "$package/harbor.stage.json" -check-stage
     "$go" version -m "$package/harbor" >"$package/build.txt"
+    "$here/package-native" "$package" "$package/harbor"
     grep -F 'CGO_ENABLED=0' "$package/build.txt" >/dev/null || fail 'Expected cgo disabled.'
     GOWORK=off "$go" build -buildvcs=false -o "$package/load" "$here/walkload/main.go"
     GOWORK=off "$go" build -buildvcs=false -o "$package/score" "$here/walkscore/main.go"

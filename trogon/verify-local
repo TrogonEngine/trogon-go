@@ -17,6 +17,16 @@ if [[ $(GOFLAGS=-trimpath TROGON_AFFINE=1 go -C "$expected/src" env GOFLAGS) != 
     echo 'The selected go command did not apply the renderer option and preserve GOFLAGS.' >&2
     exit 1
 fi
+for os in android ios linux; do
+    for requested in 0 1; do
+        actual=$(GOOS=$os GOARCH=arm64 CGO_ENABLED=$requested go -C "$expected/src" env CGO_ENABLED)
+        want=0
+        if [[ $actual != "$want" ]]; then
+            echo "$os/arm64 requested cgo=$requested, got $actual, expected $want" >&2
+            exit 1
+        fi
+    done
+done
 printf 'Compiler: %s/compile (trogonaffine available)\n' "$(go -C "$expected/src" env GOTOOLDIR)"
 check() {
     local repo=$1 pkg=$2 got deps name
@@ -30,6 +40,13 @@ check() {
     printf '%-18s %s' "$repo" "$(go -C "$repo" env GOVERSION)"
     [[ "$pkg" != - ]] || { echo; return; }
     deps=$(go -C "$repo" list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}' "$pkg" | sort -u)
+    case "$repo" in
+        trogon|harbor|harbor/studio|forks/gpu|forks/audio|forks/platform|gogpu|ui|canopy-flight|waterworks|village)
+            if grep -Eq '^github.com/(go-webgpu|trogonengine)/goffi[ /]' <<<"$deps"; then
+                echo " unexpected external GoFFI dependency" >&2
+                return 1
+            fi ;;
+    esac
     for name in "$@"; do
         if ! grep -Fxq "github.com/trogonengine/$name $root/forks/$name" <<<"$deps"; then
             echo " missing local $name" >&2
@@ -50,6 +67,6 @@ check gogpu . gpu
 check forks/platform . gpu platform
 check forks/gpu . gpu
 check forks/audio . audio
-for repo in docs ui/style ui/tools trogon/tools/author trogon/tools/lint forks/shader forks/goffi; do
+for repo in docs ui/style ui/tools trogon/tools/author trogon/tools/lint forks/shader; do
     check "$repo" -
 done

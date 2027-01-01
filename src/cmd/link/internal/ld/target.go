@@ -52,6 +52,13 @@ func (t *Target) IsPIE() bool {
 	return t.BuildMode == BuildModePIE
 }
 
+// IsInternalPIC reports whether to generate dynamic data relocations
+// for an internally linked position-independent image. TLS relaxation
+// and the ELF executable flags still apply only to PIE executables.
+func (t *Target) IsInternalPIC() bool {
+	return t.IsInternal() && (t.IsPIE() || t.BuildMode == BuildModeCShared && t.IsElf())
+}
+
 func (t *Target) IsSharedGoLink() bool {
 	return t.linkShared
 }

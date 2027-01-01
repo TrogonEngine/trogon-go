@@ -145,7 +145,7 @@ func mustLinkExternal(ctxt *Link) (res bool, reason string) {
 	case BuildModeCArchive:
 		return true, "buildmode=c-archive"
 	case BuildModeCShared:
-		if buildcfg.GOARCH == "wasm" {
+		if buildcfg.GOARCH == "wasm" || trogonShared(ctxt) {
 			break
 		}
 		return true, "buildmode=c-shared"
@@ -177,6 +177,19 @@ func mustLinkExternal(ctxt *Link) (res bool, reason string) {
 	}
 
 	return false, ""
+}
+
+// trogonShared is deliberately narrow. The package is build-constrained
+// to cgo-disabled builds and provides the constructor's thread hook.
+func trogonShared(ctxt *Link) bool {
+	return ctxt.BuildMode == BuildModeCShared && !iscgo && buildcfg.GOARCH == "arm64" &&
+		(buildcfg.GOOS == "linux" || buildcfg.GOOS == "android") &&
+		ctxt.LibraryByPkg["runtime/trogonshared"] != nil
+}
+
+func trogonIOSArchive(ctxt *Link) bool {
+	return ctxt.BuildMode == BuildModeCArchive && !iscgo && buildcfg.GOARCH == "arm64" &&
+		buildcfg.GOOS == "ios" && ctxt.LibraryByPkg["runtime/trogonios"] != nil
 }
 
 // determineLinkMode sets ctxt.LinkMode.
@@ -213,6 +226,25 @@ func determineLinkMode(ctxt *Link) {
 		}
 	}
 
+	if ctxt.LibraryByPkg["runtime/trogonios"] != nil || trogonIOSSDK != "" {
+		if !trogonIOSArchive(ctxt) || ctxt.LinkMode != LinkExternal ||
+			(trogonIOSSDK != "iphoneos" && trogonIOSSDK != "iphonesimulator") {
+			Exitf("runtime/trogonios requires an iOS ARM64 c-archive with -trogonios=iphoneos or iphonesimulator")
+		}
+	} else if ctxt.BuildMode == BuildModeCArchive && buildcfg.GOOS == "ios" && !iscgo &&
+		ctxt.PackageFile != nil && ctxt.PackageFile["runtime/cgo"] == "" {
+		Exitf("cgo-disabled iOS archive requires runtime/trogonios")
+	}
+	// With no startup provider, auto mode would otherwise invoke an
+	// external linker after failing to find the implicit runtime/cgo.
+	if ctxt.BuildMode == BuildModeCShared && ctxt.IsARM64() && ctxt.IsLinux() &&
+		!iscgo && ctxt.PackageFile != nil && ctxt.PackageFile["runtime/cgo"] == "" && !trogonShared(ctxt) {
+		Exitf("cgo-disabled ARM64 c-shared requires runtime/trogonshared")
+	}
+	if ctxt.LibraryByPkg["runtime/trogonshared"] != nil &&
+		(!trogonShared(ctxt) || ctxt.LinkMode != LinkInternal || *FlagD) {
+		Exitf("runtime/trogonshared requires cgo-disabled ARM64 c-shared, internal linking and dynamic loading")
+	}
 	if ctxt.LinkMode == LinkInternal && extNeeded {
 		Exitf("internal linking requested %sbut external linking required: %s", via, extReason)
 	}

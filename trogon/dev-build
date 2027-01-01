@@ -51,6 +51,17 @@ target=$("$here/go" env GOOS GOARCH)
 host=$("$here/go" env GOHOSTOS GOHOSTARCH)
 suffix=$("$here/go" env GOEXE)
 tags=agentapi,trogonruntime
+case ${TROGON_NATIVE_CALLS:-0} in
+    0) ;;
+    1|2)
+        if [[ $target != $'linux\namd64' && $target != $'linux\narm64' ]]; then
+            echo 'TROGON_NATIVE_CALLS requires linux/amd64 or linux/arm64.' >&2
+            exit 2
+        fi
+        tags+=,trogonnative
+        if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonimmediate; fi ;;
+    *) echo 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' >&2; exit 2 ;;
+esac
 if [[ ${TROGON_INDICES:-0} == 1 ]]; then
     tags+=,trogonindices
 fi
@@ -151,13 +162,14 @@ for pkg in "${packages[@]}"; do
     binaries+=("$out/${pkg##*/}$suffix")
 done
 "$here/go" version -m "${binaries[@]}" >> "$out/toolchain.txt"
+"$here/package-native" "$out" "${binaries[@]}"
 if [[ $selection != all && $selection != studio ]]; then
     exit 0
 fi
 # Play builds a separate Go program in a temporary directory.
 if [[ ${TROGON_FAST:-0} == 1 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]} -ldflags=-w $linkcache"
-elif [[ ${TROGON_NOFMA:-0} == 1 || -n "$render_flags" || ${TROGON_INDICES:-0} == 1 || ${TROGON_ORDER:-0} == 1 ]]; then
+elif [[ ${TROGON_NOFMA:-0} == 1 || -n "$render_flags" || ${TROGON_INDICES:-0} == 1 || ${TROGON_ORDER:-0} == 1 || ${TROGON_NATIVE_CALLS:-0} != 0 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]}"
 elif [[ ${TROGON_NATIVE_TOOLS:-0} == 1 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags${matrixflag:+ $matrixflag}"

@@ -6,7 +6,9 @@ if [[ ! -x "$GOROOT/bin/go" ]]; then
     echo "Run $GOROOT/trogon/build.bash to build the fork." >&2
     exit 1
 fi
-export GOROOT GOTOOLCHAIN=local CGO_ENABLED=0
+export GOROOT GOTOOLCHAIN=local
+# All builds use the native paths, even under an inherited cgo setting.
+export CGO_ENABLED=0
 export PATH="$GOROOT/bin:$PATH"
 export GOEXPERIMENT=${GOEXPERIMENT-simd}
 # Make the renderer opt-in available to ordinary builds and Studio Play.

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Check the actual module versions and packages without local go.work overrides.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+go="$here/go"
+export GOWORK=off GOFLAGS='' CGO_ENABLED=0 CC=/no/cc
+cd "$root"
+if (( $# == 0 )); then
+    set -- forks/audio forks/gpu forks/platform forks/shader gogpu ui trogon harbor harbor/studio canopy-flight waterworks village
+fi
+for dir in "$@"; do
+    [[ -f "$dir/go.mod" ]] || { echo "No module at $dir" >&2; exit 1; }
+    graph=$("$go" -C "$dir" mod graph)
+    if grep -Eq 'github.com/(trogonengine|go-webgpu)/goffi(@| |/|$)' <<<"$graph"; then
+        echo "$dir still selects GoFFI" >&2
+        exit 1
+    fi
+    deps=$("$go" -C "$dir" list -mod=readonly -deps -f '{{.ImportPath}}{{if .CgoFiles}} cgo-files{{end}}' ./...)
+    if grep -E '^runtime/cgo$|^github.com/(go-webgpu|trogonengine)/goffi(/|$)| cgo-files$' <<<"$deps"; then
+        echo "$dir has an unexpected provider" >&2
+        exit 1
+    fi
+    echo "PASS $dir standalone"
+done

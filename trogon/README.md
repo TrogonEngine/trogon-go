@@ -1,12 +1,12 @@
 # Shared Trogon Go toolchain
 
-Trogon maintains this fork of [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5) at upstream commit `f5502b774a978526436e7e00b1ddcdd37467d183`. Its default branch is `trogon`. The binary reports `go1.27.5-trogon9`. See [LICENSE](../LICENSE) for the Go license.
+Trogon maintains this fork of [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5) at upstream commit `f5502b774a978526436e7e00b1ddcdd37467d183`. Its default branch is `trogon`. The binary reports `go1.27.5-trogon13`. See [LICENSE](../LICENSE) for the Go license.
 
 ## One checkout for Studio and Harbor
 
 Set `TROGON_LIVE_SDK=1` for `harbor` or `dev-build` to exercise the sibling engine. Unset it to follow the game's SDK selection. See [measuring the Harbor walk](HARBOR_BENCHMARK.md) for repeatable runs, compiler comparisons and frame reports.
 
-The SIMD compiler, optional scheduler behavior and profiler heap block measurements share one checkout on the `trogon` branch. The `trogon9` suffix distinguishes this revision's binaries in the Go cache. Run `./forks/trogon-go/trogon/go env GOROOT` to verify that it points to the fork root.
+The SIMD compiler, optional scheduler behavior and profiler heap block measurements share one checkout on the `trogon` branch. The `trogon13` suffix distinguishes this revision's binaries in the Go cache. Run `./forks/trogon-go/trogon/go env GOROOT` to verify that it points to the fork root.
 
 ## Use the fork with the go command
 
@@ -84,13 +84,16 @@ Run the following command from the workspace root containing `forks/`.
 
 The [Studio launcher](studio) builds Studio, the player, the MCP bridge and calibration tools under `output/trogon-go/studio/`. Its first argument can select another output directory. It uses the same Go as Harbor. The profiler calls [TrogonBlockFor](../src/runtime/trogon_heap.go) to identify allocation blocks among live references in one snapshot. Each block can include rounding overhead and metadata. Block IDs are valid only within that snapshot.
 
-The launcher exports the [engine revision with profiler support](https://github.com/TrogonEngine/trogon/commit/f33f862147ab3bc86bf8d068814a9f35f5c53b1c) to a temporary directory and runs the engine's own build script. Studio integration, the player, tests and calibration all come from that revision. The development tree and system Go installation stay intact.
+The launcher exports the [engine revision with profiler support](https://github.com/TrogonEngine/trogon/commit/f33f862147ab3bc86bf8d068814a9f35f5c53b1c) to a temporary directory and runs the engine's own build script. Its temporary module selects the local GPU, audio and platform backends. Studio integration, the player, tests and calibration all come from that revision. The development tree and system Go installation stay intact.
 
 To set up a new workspace, run these commands in the directory that will contain the repositories.
 
 ```sh
-git clone --branch trogon https://github.com/TrogonEngine/trogon-go.git forks/trogon-go
+git clone --branch native-20270101 https://github.com/TrogonEngine/trogon-go.git forks/trogon-go
 git clone https://github.com/TrogonEngine/trogon.git trogon
+for backend in gpu audio platform; do
+    git clone --branch native-20270101 "https://github.com/TrogonEngine/$backend.git" "forks/$backend"
+done
 git -C trogon fetch origin f33f862147ab3bc86bf8d068814a9f35f5c53b1c
 ./forks/trogon-go/trogon/build.bash
 ./forks/trogon-go/trogon/studio
@@ -110,12 +113,105 @@ On Linux amd64, run these commands from the directory containing `forks/`, `harb
 
 The launcher respects the SDK specified in `harbor/go.work` when present. Otherwise the [fork workspace](harbor.work) selects the local engine. The walk uses Vulkan, 1920 × 1080, TAA, high quality, a 72 FPS cap and adaptive quality disabled. You can pass additional options to Harbor. The cap sets an upper limit on FPS. Individual frames can take longer.
 
-The `trogon/go` wrapper uses the compiler from this checkout, sets `CGO_ENABLED=0` and enables `GOEXPERIMENT=simd` when the variable is unset. These choices apply only to that invocation. If the workspace selector is installed, invoke `/usr/local/bin/go` directly for the system compiler. To isolate fork features, use these commands.
+The `trogon/go` wrapper uses the compiler from this checkout, forces `CGO_ENABLED=0` on every target and enables `GOEXPERIMENT=simd` when the variable is unset. Studio passes its selected Go executable to those scripts through `TROGON_GO`. These choices apply only to that invocation. If the workspace selector is installed, invoke `/usr/local/bin/go` directly for the system compiler. To isolate fork features, use these commands.
 
 ```sh
 TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
 GOEXPERIMENT='' TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
 ./forks/trogon-go/trogon/go -C trogon test ./core/vec ./physics/cloth
+```
+
+## Native calls and mobile launchers
+
+### Trogon Native
+
+The active SDK builds use [runtime/native](../src/runtime/native/call.go) from this fork. Keep the matching GPU, platform and audio checkouts in the workspace. Run `./forks/trogon-go/trogon/verify-native` to check desktop, Steam, audio and headless dependencies. [Migration and benchmark notes](NATIVE.md) cover the independent ABI implementation, supported builds and hardware limits. Both GoFFI module paths are excluded from active workspace graphs. [verify-native](verify-native) checks module graphs and selected packages separately.
+
+### Standalone Linux native calls
+
+Import [runtime/native](../src/runtime/native/library_unix.go) from a cgo-disabled Linux/amd64 or Linux/arm64 program with glibc. This selects the fork's pthread startup, stack-bound queries, environment hooks and callback bridge. The package uses the runtime's existing foreign-call stack switch and scheduler accounting. It uses neither the cgo tool nor the runtime/cgo package. It needs the system dynamic loader and glibc at run time.
+
+[The standalone Vulkan example](nativeentry/testdata/vulkan.go) opens `libvulkan.so.1`, resolves `vkGetInstanceProcAddr` and queries `vkEnumerateInstanceVersion`. Run it from the workspace root with a Vulkan 1.1 or later loader.
+
+```sh
+F=$PWD/forks/trogon-go/trogon
+GOWORK=off GOPROXY=off CC=/no/cc "$F/go" -C "$F/../src" run "$F/nativeentry/testdata/vulkan.go"
+GOWORK=off "$F/go" -C "$F/../src" test -bench=. -benchmem runtime/native
+```
+
+`BindInt32` and `BindInt32Arg` bind signed 32-bit results with zero or one signed 32-bit argument. Verify each symbol's signature against the library header. Bound calls reject use after close, and closing during an active call returns `native.ErrBusy`. Raw pointers returned by `Lookup` and `ProcAddress` are borrowed. Stop all workers and finish using those addresses before closing the library. `CallUint32Out` supplies a temporary native output word, valid only for that call.
+
+### Vulkan integration
+
+Trogon Native handles loader calls, prepared signatures, callbacks and batches by default. On Linux amd64 and arm64 with glibc, `TROGON_NATIVE_CALLS=1` adds `-tags=trogonnative` to `dev-build`, `harbor` and `bench-harbor build`. This selects the [specialized adapter](../src/runtime/trogon_native_linux.go) for immediate `vkCmdDraw` and `vkCmdDrawIndexed` calls. Held commands still use batch replay.
+
+Set `TROGON_NATIVE_CALLS=2` to request immediate Vulkan render passes and enable the public `RunVulkanDrawScope` path on ordinary passes. The driver always runs with full runtime transitions or inside an entered native scope. [Immediate calls and native draw scopes](NATIVE.md#immediate-calls-and-native-draw-scopes) documents the separate Safe, Fast and Direct contracts, GC constraints, measurements and reproduction steps.
+
+Run the following from the workspace root. The Vulkan tests need a working Vulkan driver. Benchmark timings cover command recording and exclude queue execution.
+
+```sh
+F=./forks/trogon-go/trogon
+TROGON_LIVE_SDK=1 TROGON_NATIVE_CALLS=1 "$F/dev-build"
+WGPU_REQUIRE=vulkan "$F/go" -C trogon test -tags=trogonnative -run '^Test(Trogon|CmdList)' \
+    github.com/trogonengine/gpu/internal/hal/vulkan/vk
+WGPU_REQUIRE=vulkan "$F/go" -C trogon test -tags=trogonnative -run '^$' \
+    -bench '^BenchmarkTrogonNativeDraw(Indexed)?$' -benchtime=12000x -benchmem -count=10 \
+    github.com/trogonengine/gpu/internal/hal/vulkan/vk
+"$F/go" -C trogon test -run '^$' -bench '^BenchmarkDrawBatch$' -benchtime=512x \
+    github.com/trogonengine/gpu/internal/hal/vulkan/vk
+"$F/verify-mobile"
+```
+
+[verify-mobile](verify-mobile) builds the Android ARM64 shared library and both iOS ARM64 archives. It audits the selected packages for cgo files and `runtime/cgo`, inspects the exported symbols and constructors, and tests invalid configurations. Run it on Linux with GNU readelf and ar. Set `TROGON_AR` to select a different archiver. No mobile SDK is needed for these checks.
+
+Studio uses the game's resolved platform module. Use the matching local checkout or a version with the cgo-free launchers. Studio rejects older launchers that could enable cgo. The fork supplies the startup code and native entry points. The mobile SDK uses Trogon Native for native thread setup, callbacks and calls into system libraries.
+
+### Android shared library
+
+Set `ANDROID_HOME` for the packaging tools. Studio and the example use the internal ARM64 linker by default. No NDK or C compiler is required. Prebuilt `LIBMAIN` libraries must report an Android ARM64 c-shared build with cgo disabled.
+
+From the workspace root, build and inspect the example without any SDK, then optionally package it with the Android SDK. The script uses the existing debug signing configuration.
+
+```sh
+F=$PWD/forks/trogon-go/trogon
+"$F/verify-shared" --android-only
+(
+  export TROGON_GO="$F/go" GOWORK="$PWD/trogon/go.work"
+  export ASSETS="$PWD/forks/platform/examples/android/assets"
+  cd trogon
+  sh ../forks/platform/examples/android/build-apk.sh github.com/trogonengine/platform/examples/android trogon.apk
+)
+```
+
+The `trogonshared` build tag allows `CGO_ENABLED=0 -buildmode=c-shared` on Android and Linux ARM64. The final program must import [runtime/trogonshared](../src/runtime/trogonshared/shared.go) and supply thread and callback hooks. Both Android and the Linux test use `runtime/native`. The [constructor hook](../src/runtime/trogonshared/startup_arm64.s) starts Go on a detached pthread. The entry waits for registration outside Go, then the runtime waits for the remaining initializers. A failed thread start or failed native wait, including a 30-second futex timeout, aborts the process. The library stays mapped after close so live Go threads remain valid. The Linux test requires glibc with space for initial-exec TLS. Android uses the existing API 29+ thread slot.
+
+The Android link packs relative relocations by default. The linker uses the [Android RELR tags](https://android.googlesource.com/platform/bionic/%2B/HEAD/android-changes-for-ndk-developers.md) for API 29 compatibility. Pass `-ldflags="-linkmode=internal -trogonrelr=false"` to retain ordinary RELA entries. Linux ARM64 shared libraries retain RELA by default. The verification script explicitly tests both formats on Linux and needs an ARM64 glibc loader with standard RELR support. Desktop programs keep their existing link paths.
+
+[verify-shared](verify-shared) checks the example's dependencies, ELF constructor and relocation, export, alignment and rejected configurations. It also [decodes the packed table](nativeentry/testdata/relr.go) and checks every destination and in-place addend against an unpacked build. Without `--android-only`, it also builds a [separate native host](nativeentry/testdata/shared.c) with Clang and LLD, loads the Linux ARM64 library and calls into it during initialization. Use GNU readelf and ARM64 glibc. Set `TROGON_ARM64_LIBC` if libc.so.6 is outside the usual sysroot locations.
+
+```sh
+QEMU_LD_PREFIX=/path/to/arm64/sysroot TROGON_QEMU=qemu-aarch64-static \
+  ./forks/trogon-go/trogon/verify-shared
+```
+
+The Linux probe and Android package checks passed. Android startup on Bionic, the first Vulkan frame, activity recreation and input still need ARM64 device testing.
+
+### iOS archive
+
+The iOS script builds a Go archive with `CGO_ENABLED=0 -tags=trogonios,trogon_build_release -buildmode=c-archive`. The linker requires [runtime/trogonios](../src/runtime/trogonios/entry.go) and an explicit `-trogonios=iphoneos` or `-trogonios=iphonesimulator`. It writes the Mach-O platform and deployment target (`-trogoniosmin`, default 15.0). The constructor starts Go on a detached pthread. The Objective-C main calls `TrogonMain` on the original thread. It waits for registration and the runtime initialization barrier before dispatching to UIKit.
+
+Use macOS and Xcode to index the archive, link the Objective-C launcher with Apple frameworks, sign the bundle and run it. The Linux verification covers archive structure and symbol retention. Simulator and device startup still need testing.
+
+### Calling into an initialized Go executable
+
+The separate `trogonentry` experiment exports one Linux ELF symbol, `int32_t TrogonEntry(void *context, size_t length)`, on amd64 and arm64. Import [runtime/trogonentry](../src/runtime/trogonentry/entry.go) and register one handler from main. Calls before registration return −1. A recovered handler panic returns −2. The handler may be called concurrently and must finish using the caller's memory before returning. The standalone example imports `runtime/native` for foreign thread attachment and `crosscall2`. The package does not replace the native library startup code needed on Android and iOS.
+
+[verify-entry](verify-entry) builds the Go executable with `CGO_ENABLED=0` and the module proxy disabled, rejects cgo and nonstandard dependencies, checks the dynamic symbol, then compiles a separate [native test library](nativeentry/testdata/probe.c). The test calls into Go directly and from eight pthreads. It checks registration, pointer and length delivery, signed status returns, panic containment, stack growth, GC, nested native calls and thread affinity. Run on Linux with glibc, Clang, LLD and readelf. Set `CLANG` or `LLD` to select specific binaries. For cross-execution use an ARM64 glibc sysroot as in [ARM64 verification](ARM64.md).
+
+```sh
+./forks/trogon-go/trogon/verify-entry amd64
+QEMU_LD_PREFIX=/path/to/arm64/sysroot TROGON_QEMU=qemu-aarch64-static \
+  ./forks/trogon-go/trogon/verify-entry arm64
 ```
 
 ## Reuse draw order

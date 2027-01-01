@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Cross-link the actual Android example. Also exercise startup under
+# glibc unless --android-only is requested. No Android SDK is required.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+sdk=$(cd "$here/../../../trogon" && pwd -P)
+go="$here/go"
+case ${1:-} in
+    ''|--android-only) ;;
+    *) echo "Usage: $0 [--android-only]" >&2; exit 2 ;;
+esac
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/trogon-shared.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+export LC_ALL=C GOWORK="$sdk/go.work" GOFLAGS='' CGO_ENABLED=0 GOARCH=arm64 CC="$tmp/no-cc"
+opts=(-mod=readonly -trimpath -buildmode=c-shared -tags=trogonshared,trogon_build_release)
+build() {
+    local pkg=$1 so=$2 entry=$3 flags=$4
+    local deps
+    deps=$("$go" -C "$sdk" list "${opts[@]}" -deps \
+        -f '{{if or .CgoFiles (eq .ImportPath "runtime/cgo") (eq .ImportPath "runtime/native") (and .Module (or (eq .Module.Path "github.com/trogonengine/goffi") (eq .Module.Path "github.com/go-webgpu/goffi")))}}{{.ImportPath}}{{if .CgoFiles}} {{.CgoFiles}}{{end}}{{end}}' "$pkg")
+    [[ $deps == runtime/native ]] || { printf 'Expected runtime/native alone among native providers, got\n%s\n' "$deps" >&2; exit 1; }
+    "$go" -C "$sdk" build "${opts[@]}" "-ldflags=-linkmode=internal $flags" -o "$so" "$pkg"
+    "$go" version -m "$so" > "$tmp/buildinfo"
+    grep -F 'CGO_ENABLED=0' "$tmp/buildinfo"
+    if grep -Eq 'github.com/(go-webgpu|trogonengine)/goffi' "$tmp/buildinfo"; then
+        echo 'Unexpected GoFFI in standalone shared library' >&2
+        exit 1
+    fi
+    readelf -W --dyn-syms "$so" | awk -v entry="$entry" '
+        $4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" && $8 == entry {print; found++}
+        END {exit found != 1}'
+    readelf -hW "$so" > "$tmp/headers"
+    grep -Eq 'Type: +DYN ' "$tmp/headers"
+    grep -Eq 'Machine: +AArch64' "$tmp/headers"
+    grep -Eq 'Entry point address: +0x0$' "$tmp/headers"
+    readelf -lW "$so" > "$tmp/ph"
+    local off va align loads=0
+    while read -r off va align; do
+        ((align >= 16384 && off % 16384 == va % 16384))
+        ((++loads))
+    done < <(awk '$1 == "LOAD" {print $2, $3, $NF}' "$tmp/ph")
+    ((loads > 0))
+    grep -Eq '^ +GNU_RELRO ' "$tmp/ph"
+    if grep -Eq '^ +(INTERP |LOAD .*W.*E)' "$tmp/ph"; then cat "$tmp/ph"; exit 1; fi
+    readelf -dW "$so" > "$tmp/dyn"
+    grep -Eq '\(INIT_ARRAYSZ\) +8 ' "$tmp/dyn"
+    grep -Eq '\(FLAGS_1\).*NOW.*NODELETE' "$tmp/dyn"
+    if grep -Eq 'TEXTREL|PIE' "$tmp/dyn"; then cat "$tmp/dyn"; exit 1; fi
+    readelf -rW "$so" > "$tmp/rel"
+    echo "PASS $GOOS/arm64 shared ELF, load alignment and Go dependency graph"
+}
+
+# Compare every relative relocation and its addend with packing off
+# and on, including the function pointer in the initialization array.
+compare() {
+    GOOS=$("$go" env GOHOSTOS) GOARCH=$("$go" env GOHOSTARCH) GOWORK=off \
+        "$go" -C "$here/../src" run "$here/nativeentry/testdata/relr.go" "$GOOS" "$1" "$2"
+}
+
+export GOOS=android
+pkg=github.com/trogonengine/platform/examples/android
+build "$pkg" "$tmp/plain.so" ANativeActivity_onCreate '-s -w -trogonrelr=false'
+build "$pkg" "$tmp/libmain.so" ANativeActivity_onCreate '-s -w'
+compare "$tmp/plain.so" "$tmp/libmain.so"
+grep -Eq '\(SONAME\).*\[libmain.so\]' "$tmp/dyn"
+awk '/\(NEEDED\)/ {print $NF}' "$tmp/dyn" | sort > "$tmp/deps"
+printf '[libc.so]\n[libdl.so]\n' | diff - "$tmp/deps"
+if grep -Eq '^ +TLS ' "$tmp/ph" || grep -q 'R_AARCH64_TLS' "$tmp/rel"; then
+    echo 'Unexpected ELF TLS on Android' >&2
+    exit 1
+fi
+printf 'package main\nfunc main() {}\n' > "$tmp/nohook.go"
+reject() {
+    local reason=$1
+    shift
+    if "$go" -C "$sdk" build -mod=readonly -buildmode=c-shared -o "$tmp/reject.so" "$@" > "$tmp/negative" 2>&1 ||
+       ! grep -Fq "$reason" "$tmp/negative"; then
+        echo "Expected rejection containing $reason" >&2
+        cat "$tmp/negative" >&2
+        exit 1
+    fi
+}
+reject 'requires external (cgo) linking' "$tmp/nohook.go"
+reject 'requires runtime/trogonshared' -tags=trogonshared "$tmp/nohook.go"
+reject 'requires runtime/trogonshared' -tags=trogonshared -ldflags=-linkmode=internal "$tmp/nohook.go"
+reject 'requires external (cgo) linking' -tags=trogonshared -ldflags=-linkmode=external "$pkg"
+GOARCH=amd64 GOOS=linux reject 'requires external (cgo) linking' -tags=trogonshared "$tmp/nohook.go"
+echo 'PASS missing tag, missing startup package, external linker and unsupported architecture rejected'
+if [[ ${1:-} == --android-only ]]; then exit 0; fi
+
+export GOOS=linux
+build "$here/nativeentry/shared.go" "$tmp/shared.so" TrogonSharedEntry ''
+grep -q 'R_AARCH64_TLS_TPREL64' "$tmp/rel"
+grep -Eq '^ +TLS ' "$tmp/ph"
+build "$here/nativeentry/shared.go" "$tmp/packed.so" TrogonSharedEntry '-trogonrelr'
+grep -q 'R_AARCH64_TLS_TPREL64' "$tmp/rel"
+compare "$tmp/shared.so" "$tmp/packed.so"
+runner=()
+if [[ $(uname -sm) != "Linux aarch64" ]]; then
+    runner=("${TROGON_QEMU:-qemu-aarch64}")
+    : "${QEMU_LD_PREFIX:?set QEMU_LD_PREFIX to the ARM64 glibc sysroot}"
+fi
+root=${QEMU_LD_PREFIX:-}
+libc=${TROGON_ARM64_LIBC:-}
+if [[ -z $libc ]]; then
+    for path in "$root"/{lib64,lib,lib/aarch64-linux-gnu,usr/lib64,usr/lib/aarch64-linux-gnu}/libc.so.6; do
+        if [[ -f $path ]]; then libc=$path; break; fi
+    done
+fi
+: "${libc:?set TROGON_ARM64_LIBC to ARM64 libc.so.6}"
+"${CLANG:-clang}" --target=aarch64-linux-gnu -ffreestanding -fno-stack-protector -fPIE -O2 -Wall -Werror \
+    -c "$here/nativeentry/testdata/shared.c" -o "$tmp/host.o"
+"${LLD:-ld.lld}" -pie --dynamic-linker=/lib/ld-linux-aarch64.so.1 -o "$tmp/host" "$tmp/host.o" "$libc"
+timeout 45s "${runner[@]}" "$tmp/host" "$tmp/shared.so"
+timeout 45s "${runner[@]}" "$tmp/host" "$tmp/packed.so"

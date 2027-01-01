@@ -15,5 +15,20 @@ work=$(mktemp -d "$dest/.build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$work"
 export TROGON_GO="$here/go" GOFLAGS=-buildvcs=false GOWORK=off
+# Keep the engine revision pinned while selecting the local native backends.
+# The historical Studio script sets GOWORK=off in the extracted tree.
+"$TROGON_GO" -C "$work" mod edit -droprequire=github.com/trogonengine/goffi \
+    -exclude=github.com/go-webgpu/goffi@v0.6.9 \
+    -exclude=github.com/trogonengine/goffi@v0.6.9-0.20261215015804-0008ff855f52 \
+    -exclude=github.com/trogonengine/goffi@v0.6.9-0.20261216030932-c763cf27edd2 \
+    -replace=github.com/trogonengine/gpu="$root/forks/gpu" \
+    -replace=github.com/trogonengine/platform="$root/forks/platform" \
+    -replace=github.com/trogonengine/audio="$root/forks/audio"
+modules=$("$TROGON_GO" -C "$work" mod graph)
+if grep -Eq 'github.com/(trogonengine|go-webgpu)/goffi(@|/| |$)' <<<"$modules"; then
+    echo 'Studio has an unexpected external native provider' >&2
+    exit 1
+fi
 "$TROGON_GO" -C "$work" test -short ./core/store
 bash "$work/tools/forks/go/studio.sh" "$dest"
+"$here/package-native" "$dest" "$dest/trogon-studio" "$dest/trogon-player" "$dest/mcp-bridge"
