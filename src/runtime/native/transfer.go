@@ -37,18 +37,20 @@ func writeValue(base unsafe.Pointer, v valuePlan, ptr unsafe.Pointer) {
 		}
 		from := unsafe.Add(ptr, part.offset)
 		if part.location < fpBase && part.width < 8 {
-			var word uintptr
+			// Write directly into the frame. Taking the address of a
+			// temporary word allocates under strict checkptr instrumentation.
+			word := (*uintptr)(dest)
 			switch {
 			case v.signed && part.width == 1:
-				word = uintptr(*(*int8)(from))
+				*word = uintptr(*(*int8)(from))
 			case v.signed && part.width == 2:
-				word = uintptr(*(*int16)(from))
+				*word = uintptr(*(*int16)(from))
 			case v.signed && part.width == 4:
-				word = uintptr(*(*int32)(from))
+				*word = uintptr(*(*int32)(from))
 			default:
-				moveBytes(unsafe.Pointer(&word), from, part.width)
+				*word = 0
+				moveBytes(dest, from, part.width)
 			}
-			*(*uintptr)(dest) = word
 		} else {
 			moveBytes(dest, from, part.width)
 		}
