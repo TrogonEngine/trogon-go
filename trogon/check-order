@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The game and Studio may resolve different SDKs. Check the chosen source
+# before timing a build so an older SDK cannot silently ignore the tag.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+files=$(GOWORK="$2" "$here/go" -C "$1" list -mod=readonly -tags=trogonorder \
+    -f '{{range .GoFiles}}{{println .}}{{end}}' github.com/trogonengine/trogon/render)
+if ! grep -Fxq draw_order_trogon.go <<<"$files"; then
+    echo "TROGON_ORDER=1 needs the draw order integration in the SDK selected by $2." >&2
+    exit 1
+fi

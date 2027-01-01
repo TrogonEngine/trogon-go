@@ -118,6 +118,21 @@ GOEXPERIMENT='' TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
 ./forks/trogon-go/trogon/go -C trogon test ./core/vec ./physics/cloth
 ```
 
+## Reuse draw order
+
+Use `TROGON_ORDER=1` with `dev-build`, `harbor` or `bench-harbor build` to enable the fork's grouped index sort. The default is off. The selected engine must include `render/draw_order_trogon.go`. The launchers check the SDK before building. Studio and Harbor can select different SDKs.
+
+From the workspace root, test the implementation and the renderer integration separately.
+
+```sh
+fork="$PWD/forks/trogon-go"
+GOWORK=off "$fork/trogon/go" -C "$fork/src" test -short -tags=trogonorder slices
+"$fork/trogon/go" -C trogon test -tags=trogonorder -run '^Test(DrawGroupTransitions|VariantGroupingMatchesStableSort)$' ./render
+TROGON_ORDER=1 TROGON_LIVE_SDK=1 "$fork/trogon/dev-build"
+```
+
+Ordinary Go commands can select `-tags=trogonorder`. The [group order cache](FAST_PATHS.md#grouped-index-order) keeps one set of keys, membership and packet indices per renderer. It is independent of `TROGON_INDICES` and `TROGON_AFFINE`.
+
 ## Sort graphics resource indices
 
 At the end of a render pass, the backend sorts indices of active buffers and textures. Run these commands to measure the fork's index sorting optimization.
@@ -134,6 +149,7 @@ With this tag, `slices.Sort` tries to represent 32 to 1024 distinct indices in t
 
 ## Compiler changes
 
+* Set `TROGON_AFFINE=1` with `dev-build`, `harbor`, `bench-harbor` or the fork's Go wrapper to compile the renderer's [three-row transforms and squared axis lengths](FAST_PATHS.md#three-row-transforms) with packed AMD64 arithmetic. The option defaults to off. For example, run `TROGON_AFFINE=1 ./forks/trogon-go/trogon/go -C trogon test -short ./render` from the workspace root. An explicit matching `-gcflags` setting takes precedence over the wrapper default. For other packages, pass `-gcflags='your/package=-d=trogonaffine=1'` to the fork's Go command. Use level 2 for diagnostics outside benchmarking.
 * Try `TROGON_MATRIX=1 ./forks/trogon-go/trogon/harbor` to enable `-d=trogonmatrix=1` in `github.com/go-gl/mathgl/mgl32`. The same option works with `dev-build`. The AMD64 backend recognizes fully unrolled four-row matrix products and converts them into SIMD operations by column. The pass defaults to off because the isolated multiplication speedup has yet to improve Harbor frame times under load. See [developing and verifying fast paths](FAST_PATHS.md).
 * The AMD64 backend combines a scalar load and a broadcast to all SIMD lanes. It preserves the access width and fuses operations only when the compiler can safely move the load. The rules exclude masked operations.
 * When broadcasting a `float32` or `float64` already in an XMM register, the instruction reads only the low lane. Late lowering removes the copy that zeroed the other lanes.

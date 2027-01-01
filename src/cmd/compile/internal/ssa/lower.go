@@ -6,6 +6,7 @@ package ssa
 
 // convert to machine-dependent ops.
 func lower(f *Func) {
+	trogonAffine(f)
 	trogonMatrix(f)
 	trogonAuto(f)
 	// repeat rewrites until we find no more rewrites

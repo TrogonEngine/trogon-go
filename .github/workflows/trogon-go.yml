@@ -42,6 +42,8 @@ jobs:
           ./trogon/go -C src test -count=1 -run '^TestGeneratedFilesUpToDate$' cmd/compile/internal/ssa
           ./trogon/go -C src test -count=1 -short cmd/compile/internal/ssa cmd/compile/internal/inline/... simd/archsimd
           ./trogon/go -C src test -count=1 -v -run '^TestTrogon' cmd/compile/internal/test
+          ./trogon/go -C src test -count=1 -short -tags=trogonorder slices
+          ./trogon/go -C src test -count=1 -tags=trogonorder,trogonindices -run '^TestTrogon' slices
           ./trogon/go -C src test -count=1 -run '^Test$/^codegen$/^simd(_broadcast)?\.go$|^Test$/^simd$/^scalar_broadcast\.go$' cmd/internal/testdir
       - name: Test executable caching and linker metadata
         run: |

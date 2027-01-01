@@ -9,6 +9,19 @@ fi
 export GOROOT GOTOOLCHAIN=local CGO_ENABLED=0
 export PATH="$GOROOT/bin:$PATH"
 export GOEXPERIMENT=${GOEXPERIMENT-simd}
+# Make the renderer opt-in available to ordinary builds and Studio Play.
+# Put the default first so explicit package flags from dev-build, the
+# benchmark scripts and callers still take precedence.
+case ${TROGON_AFFINE:-0} in
+    0) ;;
+    1|2)
+        flags=${GOFLAGS:-$("$GOROOT/bin/go" env GOFLAGS)}
+        render="-gcflags=github.com/trogonengine/trogon/render=-d=trogonaffine=$TROGON_AFFINE"
+        if [[ " $flags " != *" $render "* ]]; then
+            export GOFLAGS="$render${flags:+ $flags}"
+        fi ;;
+    *) echo 'TROGON_AFFINE must be 0, 1 or 2.' >&2; exit 2 ;;
+esac
 # The local Village source export has no Git metadata. The empty .git
 # mount above it otherwise makes cmd/go try to stamp an invalid revision.
 workspace=$(cd "$GOROOT/../.." && pwd -P)

@@ -80,6 +80,7 @@ type DebugFlags struct {
 	TrogonLanes           int    `help:"forward float vector lanes (1 straight-line, 2 across branches, 3 diagnose joins)" concurrent:"ok"`
 	TrogonAbs             int    `help:"keep widened float32 absolute values in XMM registers on AMD64" concurrent:"ok"`
 	TrogonMatrix          int    `help:"pack float32 matrix products on AMD64: 1=enable, 2=also report matches" concurrent:"ok"`
+	TrogonAffine          int    `help:"pack three-row float32 transforms on AMD64: 1=enable, 2=also report matches" concurrent:"ok"`
 	TrogonAppend          int    `help:"construct pointer-free struct literals in append slots: 1=enable, 2=report matches, 3=also report rejections" concurrent:"ok"`
 	TypeAssert            int    `help:"print information about type assertion inlining"`
 	WB                    int    `help:"print information about write barriers"`

@@ -43,6 +43,8 @@ for mode in 0 1; do
     fi
     GOEXPERIMENT='' "$go" -C "$here/../src" test -c -o "$tmp/auto-$mode" \
         -gcflags="-d=trogonauto=$mode" cmd/compile/internal/test
+    GOEXPERIMENT='' "$go" -C "$here/../src" test -c -o "$tmp/affine-$mode" \
+        -gcflags="-d=trogonaffine=$mode" cmd/compile/internal/test
 done
 (cd "$tmp" && "$go" version -m *-[01]) >> "$dest/environment.txt"
 
@@ -56,6 +58,7 @@ for round in 1 2 3 4 5; do
             "$tmp/vec-$mode" "${opts[@]}" '-test.bench=^Benchmark(TransformDirections|VectorDispatch)$' >> "$dest/vec-$mode.txt"
         fi
         "$tmp/auto-$mode" "${opts[@]}" '-test.bench=^BenchmarkTrogonAuto$' >> "$dest/auto-$mode.txt"
+        "$tmp/affine-$mode" "${opts[@]}" '-test.bench=^BenchmarkTrogonAffine$' >> "$dest/affine-$mode.txt"
     done
 done
 for log in "$dest"/*-[01].txt; do
