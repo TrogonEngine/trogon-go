@@ -1130,9 +1130,30 @@ func elfdynhash(ctxt *Link) {
 	s = ldr.CreateSymForUpdate(".dynamic", 0)
 
 	var dtFlags1 elf.DynFlag1
-	if *flagBindNow {
+	var dtFlags elf.DynFlag
+	if ctxt.IsInternal() && ctxt.BuildMode == BuildModeCShared {
+		// The runtime owns live threads after dlclose. Keep the image
+		// mapped for the lifetime of the process.
+		dtFlags1 |= elf.DF_1_NODELETE
+		init := ldr.Lookup(*flagEntrySymbol+".ptr", 0)
+		if init == 0 || ldr.SymType(init) != sym.SINITARR {
+			Exitf("missing ELF shared library initializer")
+		}
+		elfWriteDynEntSym(ctxt, s, elf.DT_INIT_ARRAY, init)
+		elfwritedynentsymsize(ctxt, s, elf.DT_INIT_ARRAYSZ, init)
+		if buildcfg.GOOS == "linux" {
+			dtFlags |= elf.DF_STATIC_TLS
+		} else if buildcfg.GOOS == "android" {
+			// The NativeActivity manifest requests the main library.
+			Elfwritedynent(ctxt.Arch, s, elf.DT_SONAME, uint64(dynstr.Addstring("libmain.so")))
+		}
+	}
+	if *flagBindNow || ctxt.IsInternal() && ctxt.BuildMode == BuildModeCShared {
 		dtFlags1 |= elf.DF_1_NOW
-		Elfwritedynent(ctxt.Arch, s, elf.DT_FLAGS, uint64(elf.DF_BIND_NOW))
+		dtFlags |= elf.DF_BIND_NOW
+	}
+	if dtFlags != 0 {
+		Elfwritedynent(ctxt.Arch, s, elf.DT_FLAGS, uint64(dtFlags))
 	}
 	if ctxt.BuildMode == BuildModePIE {
 		dtFlags1 |= elf.DF_1_PIE
@@ -1553,6 +1574,10 @@ func (ctxt *Link) doelf() {
 		}
 		elfWriteDynEntSym(ctxt, dynamic, elf.DT_STRTAB, dynstr.Sym())
 		elfwritedynentsymsize(ctxt, dynamic, elf.DT_STRSZ, dynstr.Sym())
+		if trogonShared(ctxt) && (flagTrogonRELR == ternaryFlagTrue ||
+			flagTrogonRELR == ternaryFlagUnset && buildcfg.GOOS == "android") {
+			ctxt.initRELR(dynamic)
+		}
 		if elfRelType == ".rela" {
 			rela := ldr.LookupOrCreateSym(".rela", 0)
 			elfWriteDynEntSym(ctxt, dynamic, elf.DT_RELA, rela)
@@ -1810,7 +1835,7 @@ func asmbElf(ctxt *Link) {
 		Segtext.Filelen += uint64(o)
 	}
 
-	if !*FlagD { // -d suppresses dynamic loader format
+	if !*FlagD && ctxt.BuildMode != BuildModeCShared {
 		// interpreter
 		sh := elfshname(".interp")
 
@@ -1964,6 +1989,14 @@ func asmbElf(ctxt *Link) {
 			shsym(sh, ldr, ldr.Lookup(".gnu.version_r", 0))
 		}
 
+		if ctxt.relr != nil {
+			sh := elfshname(".relr.dyn")
+			sh.Type = ctxt.relr.sectionType
+			sh.Flags = uint64(elf.SHF_ALLOC)
+			sh.Entsize = 8
+			sh.Addralign = 8
+			shsym(sh, ldr, ctxt.relr.sym)
+		}
 		if elfRelType == ".rela" {
 			sh := elfshname(".rela.plt")
 			sh.Type = uint32(elf.SHT_RELA)
@@ -2242,13 +2275,13 @@ elfobj:
 
 	if ctxt.LinkMode == LinkExternal {
 		eh.Type = uint16(elf.ET_REL)
-	} else if ctxt.BuildMode == BuildModePIE {
+	} else if ctxt.IsInternalPIC() {
 		eh.Type = uint16(elf.ET_DYN)
 	} else {
 		eh.Type = uint16(elf.ET_EXEC)
 	}
 
-	if ctxt.LinkMode != LinkExternal {
+	if ctxt.LinkMode != LinkExternal && ctxt.BuildMode != BuildModeCShared {
 		eh.Entry = uint64(Entryvalue(ctxt))
 	}
 
@@ -2269,7 +2302,7 @@ elfobj:
 	a += int64(elfwritehdr(ctxt.Out))
 	a += int64(elfwritephdrs(ctxt.Out))
 	a += int64(elfwriteshdrs(ctxt.Out))
-	if !*FlagD {
+	if !*FlagD && ctxt.BuildMode != BuildModeCShared {
 		a += int64(elfwriteinterp(ctxt.Out))
 	}
 	if ctxt.IsMIPS() {

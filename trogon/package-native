@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Check each packaged program and ship the native runtime's notices alongside it.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+dest=$1
+shift
+for binary in "$@"; do
+    info=$("$here/go" version -m "$binary")
+    if ! grep -Fq 'CGO_ENABLED=0' <<<"$info" ||
+       grep -Eq 'github.com/(trogonengine|go-webgpu)/goffi([[:space:]/]|$)' <<<"$info"; then
+        echo "Expected a cgo-free build without GoFFI in $binary" >&2
+        exit 1
+    fi
+done
+mkdir -p "$dest/licenses/runtime-native"
+cp "$here/../LICENSE" "$dest/licenses/runtime-native/LICENSE-Go"

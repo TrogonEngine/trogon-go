@@ -2720,6 +2720,12 @@ func LinkerDeps(s *modload.Loader, p *Package) ([]string, error) {
 // even for programs that do not use cgo, or the empty string if external
 // linking is not required.
 func externalLinkingReason(s *modload.Loader, p *Package) (what string) {
+	// The iOS archive contains a Go-produced Mach-O object. Xcode
+	// links the app separately. Require the native entry in cmd/link.
+	if cfg.Goos == "ios" && cfg.Goarch == "arm64" && cfg.BuildBuildmode == "c-archive" &&
+		!cfg.BuildContext.CgoEnabled && !cfg.BuildLinkshared && slices.Contains(cfg.BuildContext.BuildTags, "trogonios") {
+		return ""
+	}
 	// Some targets must use external linking even inside GOROOT.
 	if platform.MustLinkExternal(cfg.Goos, cfg.Goarch, false) {
 		return cfg.Goos + "/" + cfg.Goarch
@@ -2728,6 +2734,13 @@ func externalLinkingReason(s *modload.Loader, p *Package) (what string) {
 	// Some build modes always require external linking.
 	switch cfg.BuildBuildmode {
 	case "c-shared":
+		// The Trogon ARM64 runtime supplies its own pthread startup.
+		// The linker also checks for the actual startup package.
+		if !cfg.BuildContext.CgoEnabled && cfg.Goarch == "arm64" &&
+			(cfg.Goos == "linux" || cfg.Goos == "android") &&
+			slices.Contains(cfg.BuildContext.BuildTags, "trogonshared") {
+			break
+		}
 		if cfg.BuildContext.GOARCH == "wasm" {
 			break
 		}

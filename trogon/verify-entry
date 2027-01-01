@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build a Go executable and a separate native caller. The caller imports
+# TrogonEntry from the executable and starts foreign threads via glibc.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+src=$(cd "$here/../src" && pwd -P)
+go="$here/go"
+arch=${1:-$("$go" env GOHOSTARCH)}
+case $arch in
+    amd64) target=x86_64-linux-gnu ;;
+    arm64) target=aarch64-linux-gnu ;;
+    *) echo "Unsupported Linux target $arch" >&2; exit 2 ;;
+esac
+runner=()
+if [[ $("$go" env GOHOSTOS GOHOSTARCH) != $'linux\n'"$arch" ]]; then
+    [[ $arch == arm64 ]] || { echo "Use a Linux amd64 host for this target." >&2; exit 2; }
+    runner=("${TROGON_QEMU:-qemu-aarch64}")
+fi
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/trogon-entry.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+export GOOS=linux GOARCH=$arch CGO_ENABLED=0 GOWORK=off GOPROXY=off CC="$tmp/no-cc" GOFLAGS=''
+"$go" -C "$src" test -c -o "$tmp/native.test" runtime/native
+timeout 60s "${runner[@]}" "$tmp/native.test" -test.v -test.timeout=50s
+main="$here/nativeentry/main.go"
+opts=(-mod=readonly -tags=trogonentry)
+deps=$("$go" -C "$src" list "${opts[@]}" -deps \
+    -f '{{if or .CgoFiles (eq .ImportPath "runtime/cgo") .Module}}{{.ImportPath}} {{.CgoFiles}}{{end}}' "$main")
+[[ -z $deps ]] || { printf 'Unexpected cgo or module dependencies\n%s\n' "$deps" >&2; exit 1; }
+"$go" -C "$src" build "${opts[@]}" -o "$tmp/entry" "$main"
+"$go" version -m "$tmp/entry" | grep -F 'CGO_ENABLED=0'
+readelf -W --dyn-syms "$tmp/entry" > "$tmp/symbols"
+awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 == "TrogonEntry" {print; found++}
+     END {exit found != 1}' "$tmp/symbols"
+"${CLANG:-clang}" --target="$target" -ffreestanding -fPIC -O2 -Wall -Werror -c \
+    "$here/nativeentry/testdata/probe.c" -o "$tmp/probe.o"
+"${LLD:-ld.lld}" -shared -o "$tmp/probe.so" "$tmp/probe.o"
+timeout 60s "${runner[@]}" "$tmp/entry" "$tmp/probe.so"

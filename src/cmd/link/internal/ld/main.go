@@ -55,8 +55,11 @@ var (
 )
 
 func init() {
+	flag.Var(&flagTrogonRELR, "trogonrelr", "pack relative relocations for Trogon ARM64 shared libraries (default on Android)")
 	flag.Var(&flagExtld, "extld", "use `linker` when linking in external mode")
 	flag.Var(&flagExtldflags, "extldflags", "pass `flags` to external linker")
+	flag.StringVar(&trogonIOSSDK, "trogonios", "", "Trogon iOS archive destination (iphoneos or iphonesimulator)")
+	flag.Var(&trogonIOSMin, "trogoniosmin", "Trogon iOS deployment target")
 	flag.Var(&macOS, "macos", "mac OS version to write in build info (only used in internal linking)")
 	flag.Var(&macSDK, "macsdk", "mac SDK version to write in build info (only used in internal linking)")
 	flag.Var(&rpath, "r", "set the ELF dynamic linker search `path` to dir1:dir2:...")
@@ -119,8 +122,9 @@ var (
 	benchmarkFlag     = flag.String("benchmark", "", "set to 'mem' or 'cpu' to enable phase benchmarking")
 	benchmarkFileFlag = flag.String("benchmarkprofile", "", "emit phase profiles to `base`_phase.{cpu,mem}prof")
 
-	flagW ternaryFlag
-	FlagW = new(bool) // the -w flag, computed in main from flagW
+	flagW          ternaryFlag
+	flagTrogonRELR ternaryFlag
+	FlagW          = new(bool) // the -w flag, computed in main from flagW
 )
 
 // ternaryFlag is like a boolean flag, but has a default value that is
@@ -366,6 +370,9 @@ func Main(arch *sys.Arch, theArch Arch) {
 	}
 	bench.Start("loadlib")
 	ctxt.loadlib()
+	if flagTrogonRELR == ternaryFlagTrue && !trogonShared(ctxt) {
+		Exitf("-trogonrelr requires the Trogon ARM64 shared library startup package")
+	}
 
 	bench.Start("inittasks")
 	ctxt.inittasks()

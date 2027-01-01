@@ -160,7 +160,7 @@ func adddynrel(target *ld.Target, ldr *loader.Loader, syms *ld.ArchSyms, s loade
 		}
 		su := ldr.MakeSymbolUpdater(s)
 		su.SetRelocType(rIdx, objabi.R_ADDR)
-		if target.IsPIE() && target.IsInternal() {
+		if target.IsInternalPIC() {
 			// For internal linking PIE, this R_ADDR relocation cannot
 			// be resolved statically. We need to generate a dynamic
 			// relocation. Let the code below handle it.
@@ -213,7 +213,7 @@ func adddynrel(target *ld.Target, ldr *loader.Loader, syms *ld.ArchSyms, s loade
 	case objabi.MachoRelocOffset + ld.MACHO_ARM64_RELOC_UNSIGNED*2:
 		su := ldr.MakeSymbolUpdater(s)
 		su.SetRelocType(rIdx, objabi.R_ADDR)
-		if target.IsPIE() && target.IsInternal() {
+		if target.IsInternalPIC() {
 			// For internal linking PIE, this R_ADDR relocation cannot
 			// be resolved statically. We need to generate a dynamic
 			// relocation. Let the code below handle it.
@@ -317,6 +317,31 @@ func adddynrel(target *ld.Target, ldr *loader.Loader, syms *ld.ArchSyms, s loade
 	r = relocs.At(rIdx)
 
 	switch r.Type() {
+	case objabi.R_ARM64_TLS_IE:
+		if !target.IsInternal() || target.BuildMode != ld.BuildModeCShared {
+			return false
+		}
+		// A DSO cannot relax initial-exec TLS to the executable's
+		// offset. Ask the loader for this module's thread-pointer
+		// offset and keep the ADRP/LDR pair aimed at the GOT slot.
+		if targType != sym.STLSBSS || ldr.SymName(targ) != "runtime.tls_g" || r.Add() != 0 {
+			ldr.Errorf(s, "unsupported shared TLS symbol %s", ldr.SymName(targ))
+			return false
+		}
+		if ldr.SymGot(targ) < 0 {
+			got := ldr.MakeSymbolUpdater(syms.GOT)
+			ldr.SetGot(targ, int32(got.Size()))
+			rela := ldr.MakeSymbolUpdater(syms.Rela)
+			rela.AddAddrPlus(target.Arch, syms.GOT, got.Size())
+			rela.AddUint64(target.Arch, elf.R_INFO(0, uint32(elf.R_AARCH64_TLS_TPREL64)))
+			rela.AddAddr(target.Arch, targ) // offset within .tbss, assigned during layout
+			got.AddUint64(target.Arch, 0)
+		}
+		su := ldr.MakeSymbolUpdater(s)
+		su.SetRelocSym(rIdx, syms.GOT)
+		su.SetRelocAdd(rIdx, int64(ldr.SymGot(targ)))
+		su.SetRelocType(rIdx, objabi.R_ARM64_PCREL_LDST64)
+		return true
 	case objabi.R_CALLARM64:
 		if targType != sym.SDYNIMPORT {
 			// nothing to do, the relocation will be laid out in reloc
@@ -384,7 +409,7 @@ func adddynrel(target *ld.Target, ldr *loader.Loader, syms *ld.ArchSyms, s loade
 		}
 
 		// Process dynamic relocations for the data sections.
-		if target.IsPIE() && target.IsInternal() {
+		if target.IsInternalPIC() {
 			// When internally linking, generate dynamic relocations
 			// for all typical R_ADDR relocations. The exception
 			// are those R_ADDR that are created as part of generating
@@ -433,6 +458,11 @@ func adddynrel(target *ld.Target, ldr *loader.Loader, syms *ld.ArchSyms, s loade
 		}
 
 		if target.IsElf() {
+			// RELR reads its addend from the relocated word. Keep
+			// the static R_ADDR fixup, just as we do for RELA below.
+			if r.Siz() == 8 && syms.PackRelative(s, r.Off()) {
+				return true
+			}
 			// Generate R_AARCH64_RELATIVE relocations for best
 			// efficiency in the dynamic linker.
 			//

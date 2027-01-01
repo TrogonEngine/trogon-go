@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Exercise immediate calls, scope reentry and Vulkan dispatch on Linux.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../../.." && pwd -P)
+go="$here/go"
+arch=${1:-$("$go" env GOHOSTARCH)}
+case $arch in
+    amd64) target=x86_64-linux-gnu ;;
+    arm64) target=aarch64-linux-gnu ;;
+    *) echo 'Use amd64 or arm64' >&2; exit 2 ;;
+esac
+runner=()
+if [[ $("$go" env GOHOSTOS GOHOSTARCH) != $'linux\n'"$arch" ]]; then
+    [[ $arch == arm64 ]] || exit 2
+    runner=("${TROGON_QEMU:-qemu-aarch64}")
+fi
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/trogon-modes.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+export TROGON_MODES_LIBRARY="$tmp/fixture.so"
+"${CLANG:-clang}" --target="$target" -ffreestanding -fPIC -O2 -Wall -Werror -c \
+    "$here/nativeentry/testdata/modes.c" -o "$tmp/modes.o"
+"${LLD:-ld.lld}" -shared -o "$TROGON_MODES_LIBRARY" "$tmp/modes.o"
+export GOOS=linux GOARCH=$arch CGO_ENABLED=0 CC="$tmp/no-cc" GOFLAGS=''
+tags=trogonnative,trogonimmediate
+GOWORK=off GOPROXY=off "$go" -C "$here/../src" test -c -tags="$tags" -o "$tmp/native.test" runtime/native
+# Keep the allocation checks enabled under the strictest pointer checks.
+# Build a separate binary so benchmark measurements remain uninstrumented.
+GOWORK=off GOPROXY=off "$go" -C "$here/../src" test -c -tags="$tags" -buildmode=pie \
+    -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/strict.test" runtime/native
+GOWORK="$root/trogon/go.work" "$go" -C "$root/trogon" test -c -tags="$tags" -mod=readonly \
+    -o "$tmp/draw.test" github.com/trogonengine/gpu/internal/hal/vulkan/vk
+tests='Trogon(Native|ScopeIndirect)|CmdList'
+if [[ ${TROGON_TEST_VULKAN:-0} == 1 ]]; then
+    export WGPU_REQUIRE=vulkan
+    tests='Trogon(Native|ScopeIndirect|DrawDispatch|ScopePixels)|CmdList|GetMemoryFd(KHR|PropertiesKHR)'
+fi
+for name in native strict draw; do
+    echo "Testing $name on linux/$arch"
+    binary="$tmp/$name.test"
+    "$go" version -m "$binary" >"$tmp/info"
+    grep -F 'CGO_ENABLED=0' "$tmp/info"
+    if grep -Eq 'github.com/(trogonengine|go-webgpu)/goffi' "$tmp/info"; then exit 1; fi
+    run='^Test'
+    if [[ $name == draw ]]; then run="^Test($tests)"; fi
+    timeout 120s "${runner[@]}" "$binary" -test.timeout=100s -test.run="$run" -test.count="${COUNT:-1}" -test.v
+done
+if [[ ${TROGON_TEST_VULKAN:-0} == 1 && ${#runner[@]} == 0 ]]; then
+    TROGON_VULKAN=1 GOWORK="$root/trogon/go.work" "$go" -C "$root/trogon" test \
+        -tags="$tags,integration" -mod=readonly -run '^TestVulkanDrawScope$' \
+        -count=1 -v github.com/trogonengine/gpu | tee "$tmp/public.log"
+    grep -q '^--- PASS: TestVulkanDrawScope ' "$tmp/public.log"
+fi
+if [[ ${TROGON_BENCH_MODES:-0} == 1 ]]; then
+    if (( ${#runner[@]} )); then echo 'Benchmark on native hardware.' >&2; exit 2; fi
+    "$tmp/native.test" -test.run='^$' -test.bench='^BenchmarkHandleModes$' \
+        -test.cpu=1 -test.benchtime=1000000x -test.benchmem -test.count=20
+    if [[ ${TROGON_TEST_VULKAN:-0} == 1 ]]; then
+        "$tmp/draw.test" -test.run='^$' -test.bench='^BenchmarkTrogon(NativeDraw(Indexed)?|Scope)$' \
+            -test.cpu=1 -test.benchtime=12000x -test.benchmem -test.count=20
+    fi
+fi

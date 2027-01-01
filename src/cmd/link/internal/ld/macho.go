@@ -144,12 +144,13 @@ const (
 )
 
 const (
-	PLATFORM_MACOS       MachoPlatform = 1
-	PLATFORM_IOS         MachoPlatform = 2
-	PLATFORM_TVOS        MachoPlatform = 3
-	PLATFORM_WATCHOS     MachoPlatform = 4
-	PLATFORM_BRIDGEOS    MachoPlatform = 5
-	PLATFORM_MACCATALYST MachoPlatform = 6
+	PLATFORM_MACOS        MachoPlatform = 1
+	PLATFORM_IOS          MachoPlatform = 2
+	PLATFORM_TVOS         MachoPlatform = 3
+	PLATFORM_WATCHOS      MachoPlatform = 4
+	PLATFORM_BRIDGEOS     MachoPlatform = 5
+	PLATFORM_MACCATALYST  MachoPlatform = 6
+	PLATFORM_IOSSIMULATOR MachoPlatform = 7
 )
 
 // rebase table opcode
@@ -450,9 +451,27 @@ var (
 	macSDK = macVersionFlag{26, 2, 0}
 )
 
+var (
+	trogonIOSSDK string
+	trogonIOSMin = macVersionFlag{15, 0, 0}
+)
+
 func (ctxt *Link) domacho() {
 	if *FlagD {
 		return
+	}
+
+	// No C object supplies LC_BUILD_VERSION for the Go-only archive.
+	// Device and simulator both use ARM64 but have different ABIs.
+	if trogonIOSArchive(ctxt) {
+		machoPlatform = PLATFORM_IOS
+		if trogonIOSSDK == "iphonesimulator" {
+			machoPlatform = PLATFORM_IOSSIMULATOR
+		}
+		ml := newMachoLoad(ctxt.Arch, imacho.LC_BUILD_VERSION, 4)
+		ml.data[0] = uint32(machoPlatform)
+		ml.data[1] = trogonIOSMin.version()
+		// SDK version and tool list are supplied at the Xcode link.
 	}
 
 	// Copy platform load command.
