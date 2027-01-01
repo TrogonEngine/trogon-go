@@ -54,6 +54,19 @@ tags=agentapi,trogonruntime
 if [[ ${TROGON_INDICES:-0} == 1 ]]; then
     tags+=,trogonindices
 fi
+source "$here/harbor-workspace"
+case ${TROGON_ORDER:-0} in
+    0) ;;
+    1)
+        if [[ $selection != harbor ]]; then
+            bash "$here/check-order" "$root/trogon" "$here/dev.work"
+        fi
+        if [[ $selection == all || $selection == harbor ]]; then
+            bash "$here/check-order" "$root/harbor" "$harbor_work"
+        fi
+        tags+=,trogonorder ;;
+    *) echo 'TROGON_ORDER must be 0 or 1.' >&2; exit 2 ;;
+esac
 if [[ ${TROGON_NATIVE_TOOLS:-0} == 1 && $selection != mcp-bridge ]]; then
     if [[ $(uname -s) != Linux || $target != "$host" ]]; then
         echo 'TROGON_NATIVE_TOOLS=1 requires a native Linux build.' >&2
@@ -116,7 +129,6 @@ if [[ ${TROGON_LINKCACHE:-1} == 1 && $host == linux$'\n'* && -z ${TMPDIR:-} && -
         export GOTMPDIR="$out"
     fi
 fi
-source "$here/harbor-workspace"
 if [[ ( $selection == all || $selection == harbor ) && $harbor_work != "$here/harbor.work" ]]; then
     # A game workspace can select a different engine SDK. Never link Studio
     # against that SDK, or silently change the game for a benchmark.
@@ -145,7 +157,7 @@ fi
 # Play builds a separate Go program in a temporary directory.
 if [[ ${TROGON_FAST:-0} == 1 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]} -ldflags=-w $linkcache"
-elif [[ ${TROGON_NOFMA:-0} == 1 || -n "$render_flags" || ${TROGON_INDICES:-0} == 1 ]]; then
+elif [[ ${TROGON_NOFMA:-0} == 1 || -n "$render_flags" || ${TROGON_INDICES:-0} == 1 || ${TROGON_ORDER:-0} == 1 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags ${compilerFlags[*]}"
 elif [[ ${TROGON_NATIVE_TOOLS:-0} == 1 ]]; then
     printf 'GOFLAGS=%q ' "-tags=$tags${matrixflag:+ $matrixflag}"

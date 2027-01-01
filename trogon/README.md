@@ -118,6 +118,21 @@ GOEXPERIMENT='' TROGON_VEC=0 ./forks/trogon-go/trogon/harbor
 ./forks/trogon-go/trogon/go -C trogon test ./core/vec ./physics/cloth
 ```
 
+## Reuse draw order
+
+Use `TROGON_ORDER=1` with `dev-build`, `harbor` or `bench-harbor build` to enable the fork's grouped index sort. The default is off. The selected engine must include `render/draw_order_trogon.go`. The launchers check the SDK before building. Studio and Harbor can select different SDKs.
+
+From the workspace root, test the implementation and the renderer integration separately.
+
+```sh
+fork="$PWD/forks/trogon-go"
+GOWORK=off "$fork/trogon/go" -C "$fork/src" test -short -tags=trogonorder slices
+"$fork/trogon/go" -C trogon test -tags=trogonorder -run '^Test(DrawGroupTransitions|VariantGroupingMatchesStableSort)$' ./render
+TROGON_ORDER=1 TROGON_LIVE_SDK=1 "$fork/trogon/dev-build"
+```
+
+Ordinary Go commands can select `-tags=trogonorder`. The [group order cache](FAST_PATHS.md#grouped-index-order) keeps one set of keys, membership and packet indices per renderer. It is independent of `TROGON_INDICES` and `TROGON_AFFINE`.
+
 ## Sort graphics resource indices
 
 At the end of a render pass, the backend sorts indices of active buffers and textures. Run these commands to measure the fork's index sorting optimization.

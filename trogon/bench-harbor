@@ -75,6 +75,13 @@ if [[ $1 == build ]]; then
         inputs+=(walk.pprof)
     fi
     flags=(-mod=readonly -buildvcs=false "-pgo=$profile")
+    case ${TROGON_ORDER:-0} in
+        0) ;;
+        1)
+            bash "$here/check-order" "$root/harbor" "$GOWORK"
+            flags+=(-tags=trogonorder) ;;
+        *) fail 'TROGON_ORDER must be 0 or 1.' ;;
+    esac
     # A later -gcflags replaces all options for its matching package.
     # Preserve the same cap in each package-specific exception below.
     budget=${TROGON_PGO_BUDGET:-}

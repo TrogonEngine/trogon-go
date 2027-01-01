@@ -12,6 +12,25 @@ These instructions require only SSE2 on amd64. The program can run without AVX2.
 
 A call, an external pointer access, a different index, regrouped additions or an extra write causes the matcher to bail out before changing the graph. The ABI stays the same.
 
+## Grouped index order
+
+With the `trogonorder` build tag, [slices.NewTrogonGroupOrder](../src/slices/trogon_group_order.go) constructs a reusable sorter for packet indices. Each index belongs to a numbered group. The caller supplies a comparison for the group keys. Equal keys are ordered by group number and indices within a group retain their input order.
+
+```go
+order := slices.NewTrogonGroupOrder(cmp.Compare[uint64])
+keys := []uint64{7, 3}
+membership := []int32{0, 1, 0}
+packet := []int32{4, 6, 9}
+order.Sort(packet, keys, membership) // packet is now [6, 4, 9]
+end := order.GroupEnd(0)             // the first batch ends at 1
+```
+
+Use the same sorter for subsequent frames. It compares private copies of all three inputs before copying the previous output. If just membership or packet indices change, it repeats the counting and placement steps. When keys change, the sorter compares them again. An unchanged group count lets it start from the previous permutation. A change in the number of groups rebuilds the permutation from scratch.
+
+The comparator must depend only on key values. It must treat equal keys as interchangeable. The fast equality check uses the architecture's byte comparison only when the Go type descriptor permits bitwise equality. Other keys use ordinary Go equality. The cache stores no hash and makes no assumption about unchanged slice addresses.
+
+The sorter retains storage for the largest frame seen. Each packet index needs three int32 slots, and each group needs one key and two integers, plus slice capacity and bookkeeping. Use a separate sorter for each independent stream and discard it when the stream ends. Measure workloads with frequent changes separately from steady scenes.
+
 ## Three-row transforms
 
 The [affine pass](../src/cmd/compile/internal/ssa/trogonaffine.go) looks for three rows of a column-major transform. A point includes translation and a direction omits it. A caller can receive a three-float array or three scalar results, optionally followed by a separate result such as scale.

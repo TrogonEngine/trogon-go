@@ -16,6 +16,13 @@ case ${TROGON_INDICES:-0} in
     1) tags=${tags:+$tags,}trogonindices ;;
     *) echo 'TROGON_INDICES must be 0 or 1.' >&2; exit 2 ;;
 esac
+case ${TROGON_ORDER:-0} in
+    0) ;;
+    1)
+        bash "$here/check-order" "$root/harbor" "$harbor_work"
+        tags=${tags:+$tags,}trogonorder ;;
+    *) echo 'TROGON_ORDER must be 0 or 1.' >&2; exit 2 ;;
+esac
 if [[ -n $tags ]]; then
     opts+=("-tags=$tags")
 fi
