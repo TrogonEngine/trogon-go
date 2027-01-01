@@ -52,10 +52,15 @@ func trogonAffine(f *Func) {
 	vec := types.TypeInt128
 	pos := a.rows[0].Pos
 	var sum *Value
+	var basis [3]*Value
 	for k := 0; k < a.columns; k++ {
+		if k < 3 && a.dst == nil && a.matrix.MemoryArg().Op == OpInitMem {
+			a.mem[k] = affineBasisMemory(a.mem[k])
+		}
 		col := b.NewValue2I(pos, OpAMD64MOVOload, vec, int64(16*k), a.matrix, a.mem[k])
 		term := col
 		if k < 3 {
+			basis[k] = col
 			w := b.NewValue1I(pos, OpAMD64PSHUFD, vec, 0, a.weight[k])
 			term = b.NewValue2(pos, OpAMD64MULPS, vec, col, w)
 		}
@@ -65,6 +70,7 @@ func trogonAffine(f *Func) {
 			sum = b.NewValue2(pos, OpAMD64ADDPS, vec, sum, term)
 		}
 	}
+	a.packLengths(b, basis)
 	lane := func(k int) *Value {
 		return b.NewValue1I(pos, OpAMD64PSHUFD, a.rows[k].Type, uint8ToAuxInt(uint8(0x55*k)), sum)
 	}
@@ -79,6 +85,81 @@ func trogonAffine(f *Func) {
 		}
 	}
 	deadcode(f)
+}
+
+// Inlined bit casts store the squared lengths in local float32 temporaries.
+// The checked matrix is a direct pointer argument, so it cannot point to
+// an automatic in this invocation. Only step over a short chain of those
+// stores back to the entry nil check. Never cross calls or indirect writes.
+func affineBasisMemory(m *Value) *Value {
+	p := m
+	for range 3 {
+		if p.Op != OpStore || p.Args[0].Op != OpLocalAddr ||
+			p.Args[0].Aux.(*ir.Name).Class != ir.PAUTO || p.Args[1].Type.Kind() != types.TFLOAT32 {
+			break
+		}
+		p = p.Args[2]
+		if p.Op == OpInitMem {
+			return p
+		}
+	}
+	return m
+}
+
+// A transform's scale often uses the squared lengths of its basis vectors.
+// Reuse the column already loaded for the point, but only for an identical
+// memory snapshot. Reduce the first three squares in the original order.
+func (a *affineTransform) packLengths(b *Block, basis [3]*Value) {
+	for _, v := range b.Values {
+		if v.Op != OpAdd32F {
+			continue
+		}
+		pair, z := v.Args[0], v.Args[1]
+		if pair.Op != OpAdd32F {
+			pair, z = z, pair
+		}
+		if pair.Op != OpAdd32F || pair.Uses != 1 {
+			continue
+		}
+		k := a.squareColumn(z, 2)
+		if k < 0 {
+			continue
+		}
+		x, y := pair.Args[0], pair.Args[1]
+		if !(a.squareColumn(x, 0) == k && a.squareColumn(y, 1) == k ||
+			a.squareColumn(y, 0) == k && a.squareColumn(x, 1) == k) {
+			continue
+		}
+		sq := b.NewValue2(v.Pos, OpAMD64MULPS, types.TypeInt128, basis[k], basis[k])
+		second := b.NewValue1I(v.Pos, OpAMD64PSHUFD, v.Type, 0x55, sq)
+		third := b.NewValue1I(v.Pos, OpAMD64PSHUFD, v.Type, uint8ToAuxInt(0xaa), sq)
+		// ADDSS reads only the low lane. Never include the homogeneous row.
+		xy := b.NewValue2(v.Pos, OpAMD64ADDSS, v.Type, sq, second)
+		v.reset(OpAMD64ADDSS)
+		v.AddArg2(xy, third)
+		if base.Debug.TrogonAffine >= 2 {
+			b.Func.Warnl(v.Pos, "trogonaffine %s: reused basis column %d", b.Func.Name, k)
+		}
+	}
+}
+
+func (a *affineTransform) squareColumn(v *Value, row int64) int {
+	if v.Op != OpMul32F || v.Uses != 1 || v.Args[0] != v.Args[1] {
+		return -1
+	}
+	x := v.Args[0]
+	if x.Op != OpLoad {
+		return -1
+	}
+	p := x.Args[0]
+	if p.Op != OpOffPtr || p.Args[0] != a.matrix || p.AuxInt < 0 || p.AuxInt >= 48 || p.AuxInt%16 != 4*row {
+		return -1
+	}
+	k := int(p.AuxInt / 16)
+	if a.mem[k] != x.Args[1] {
+		return -1
+	}
+	return k
 }
 
 type affineTransform struct {

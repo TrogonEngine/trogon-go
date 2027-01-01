@@ -12,6 +12,11 @@ if ! go -C "$expected/src" tool compile -d help | grep 'trogonaffine ' >/dev/nul
     echo "GOWORK=off GOEXPERIMENT='' \"$here/go\" -C \"$expected/src\" install cmd/compile" >&2
     exit 1
 fi
+render="-gcflags=github.com/trogonengine/trogon/render=-d=trogonaffine=1"
+if [[ $(GOFLAGS=-trimpath TROGON_AFFINE=1 go -C "$expected/src" env GOFLAGS) != "$render -trimpath" ]]; then
+    echo 'The selected go command did not apply the renderer option and preserve GOFLAGS.' >&2
+    exit 1
+fi
 printf 'Compiler: %s/compile (trogonaffine available)\n' "$(go -C "$expected/src" env GOTOOLDIR)"
 check() {
     local repo=$1 pkg=$2 got deps name

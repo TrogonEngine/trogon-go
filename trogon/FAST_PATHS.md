@@ -28,6 +28,8 @@ func point(m *[16]float32, p [3]float32) [3]float32 {
 
 On AMD64 each matrix column fits in one unaligned 16-byte load. The compiler broadcasts the three scalar coefficients, then computes the rows together with three `MULPS` and either two or three `ADDPS` instructions. The fourth lane is discarded. No input vector padding is needed. Returning an array writes eight bytes and then four bytes.
 
+If the same function computes squared axis lengths for a bounding sphere, the pass can reuse each loaded column. For example, it computes `m[0]*m[0] + m[1]*m[1] + m[2]*m[2]` with one packed multiply and two scalar adds. It sums the first three squares in order and ignores the fourth. All three squares must come from the same matrix column and memory version as the transform. The compiler can look past up to three direct writes to local float32 temporaries from inlined bit conversions. It stops at calls and writes through pointers.
+
 The matcher requires a checked pointer to a complete 16-float matrix, matching coefficients and consistent memory versions for each column. It preserves the order of the additions. Reordered sums, short matrices, mixed lanes and incompatible writes fall back to the normal compiler. The pass stays off on other architectures, with soft floats or with optimization disabled. On AMD64 v3 and v4 it also stays off if the compiler could use fused multiply-add.
 
 From the TrogonEngine root, rebuild the compiler, check the generated instructions and compare five paired samples on 4,096 points per operation.
@@ -39,7 +41,7 @@ GOWORK=off "$fork/trogon/go" -C "$fork/src" test -count=1 -run '^TestTrogonAffin
 "$fork/trogon/bench-vectors" --compiler-only "$PWD/output/trogon-go"
 ```
 
-The benchmark writes `affine-0.txt` and `affine-1.txt` in the results directory. Set `TROGON_AFFINE=2` with `dev-build` or `harbor` for compiler diagnostics. Use level 1 for performance comparisons. Only the renderer package receives the flag. Existing settings for append, the vector passes and floating-point contraction are preserved.
+The benchmark writes `affine-0.txt` and `affine-1.txt` in the results directory. Set `TROGON_AFFINE=2` with `dev-build`, `harbor` or the fork's Go wrapper for compiler diagnostics. Use level 1 for performance comparisons. Only the renderer package receives the flag. Existing settings for append, the vector passes and floating-point contraction are preserved.
 
 ## Vector components across branches
 

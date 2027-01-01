@@ -25,6 +25,8 @@ func point(m *Mat, c Vec) Vec {
 
 const affineInputs = `package main
 
+import "unsafe"
+
 type Mat [16]float32
 type Vec [3]float32
 
@@ -35,11 +37,35 @@ func direction(m *Mat, c Vec) (float32,float32,float32) {
 		m[2]*c[0]+m[6]*c[1]+m[10]*c[2]
 }
 
+// Mirror the temporary stores from inlining math.Float32bits without
+// requiring an import configuration for go tool compile.
+func bits(x float32) uint32 { return *(*uint32)(unsafe.Pointer(&x)) }
+
 //go:noinline
-func bounds(m *Mat, x,y,z float32) (float32,float32,float32,float32) {
+func bounds(m *Mat, x,y,z float32) (float32,float32,float32,uint32) {
+	a:=m[0]*m[0]+m[1]*m[1]+m[2]*m[2]
+	b:=m[4]*m[4]+m[5]*m[5]+m[6]*m[6]
+	c:=m[8]*m[8]+m[9]*m[9]+m[10]*m[10]
+	longest:=max(bits(a),bits(b),bits(c))
 	return m[0]*x+m[4]*y+m[8]*z+m[12],
 		m[1]*x+m[5]*y+m[9]*z+m[13],
-		m[2]*x+m[6]*y+m[10]*z+m[14], m[0]*m[0]+m[1]*m[1]
+		m[2]*x+m[6]*y+m[10]*z+m[14], longest
+}
+
+//go:noinline
+func mutate(m *Mat, out *float32, x,y,z float32) (float32,float32,float32,float32) {
+	a:=m[0]*m[0]+m[1]*m[1]+m[2]*m[2]
+	*out=7
+	return m[0]*x+m[4]*y+m[8]*z+m[12],
+		m[1]*x+m[5]*y+m[9]*z+m[13],
+		m[2]*x+m[6]*y+m[10]*z+m[14], a
+}
+
+//go:noinline
+func mixed(m *Mat, x,y,z float32) (float32,float32,float32,float32) {
+	return m[0]*x+m[4]*y+m[8]*z+m[12],
+		m[1]*x+m[5]*y+m[9]*z+m[13],
+		m[2]*x+m[6]*y+m[10]*z+m[14], m[0]*m[0]+m[1]*m[1]+m[6]*m[6]
 }
 
 //go:noinline
@@ -66,7 +92,12 @@ func check(m *Mat,c Vec) {
 	d:=Vec{x,y,z}
 	x,y,z,w:=bounds(m,c[0],c[1],c[2])
 	b:=Vec{x,y,z}
-	equal(w,float32(m[0]*m[0])+float32(m[1]*m[1]))
+	var longest uint32
+	for j:=0;j<12;j+=4 {
+		sum:=float32(m[j]*m[j])+float32(m[j+1]*m[j+1])+float32(m[j+2]*m[j+2])
+		longest=max(longest,math.Float32bits(sum))
+	}
+	equal(math.Float32frombits(w),math.Float32frombits(longest))
 	for i:=range 3 {
 		want:=float32(m[i]*c[0])
 		for j:=1;j<3;j++ {want+=float32(m[4*j+i]*c[j])}
@@ -78,6 +109,11 @@ func check(m *Mat,c Vec) {
 func main() {
 	var m Mat
 	c:=Vec{.25,-.5,1.5}
+	m=Mat{0:3,1:4,3:float32(math.NaN()),7:1<<25,11:1<<26}
+	check(&m,c)
+	x,_,_,old:=mutate(&m,&m[0],2,0,0)
+	equal(old,25)
+	equal(x,14)
 	for _,bits:=range []uint32{0,1,0x7fffff,0x800000,0x3f800000,0x7f7fffff,0x7f800000,0x7f800001,0x7fc00321} {
 		for _,sign:=range []uint32{0,0x80000000} {
 			for k:=range m {
@@ -161,6 +197,12 @@ func TestTrogonAffine(t *testing.T) {
 			muls := 0
 			if want {
 				muls = 3
+				if fn == "bounds" {
+					muls += 3
+					if strings.Contains(body, "\tMULSS\t") {
+						t.Errorf("%+v bounds: scalar squares remain", tc)
+					}
+				}
 			} else {
 				adds = 0
 			}
@@ -171,6 +213,8 @@ func TestTrogonAffine(t *testing.T) {
 		check("point", 3)
 		check("direction", 2)
 		check("bounds", 3)
+		check("mutate", 3)
+		check("mixed", 3)
 		check("snapshot", 0)
 		for _, c := range bad {
 			check(c.name, 0)
