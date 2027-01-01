@@ -134,6 +134,7 @@ With this tag, `slices.Sort` tries to represent 32 to 1024 distinct indices in t
 
 ## Compiler changes
 
+* Set `TROGON_AFFINE=1` with `dev-build`, `harbor` or `bench-harbor` to compile the renderer's [three-row transforms](FAST_PATHS.md#three-row-transforms) with packed AMD64 arithmetic. The option defaults to off. For other packages, pass `-gcflags='your/package=-d=trogonaffine=1'` to the fork's Go command. Use level 2 to see which functions matched.
 * Try `TROGON_MATRIX=1 ./forks/trogon-go/trogon/harbor` to enable `-d=trogonmatrix=1` in `github.com/go-gl/mathgl/mgl32`. The same option works with `dev-build`. The AMD64 backend recognizes fully unrolled four-row matrix products and converts them into SIMD operations by column. The pass defaults to off because the isolated multiplication speedup has yet to improve Harbor frame times under load. See [developing and verifying fast paths](FAST_PATHS.md).
 * The AMD64 backend combines a scalar load and a broadcast to all SIMD lanes. It preserves the access width and fuses operations only when the compiler can safely move the load. The rules exclude masked operations.
 * When broadcasting a `float32` or `float64` already in an XMM register, the instruction reads only the low lane. Late lowering removes the copy that zeroed the other lanes.

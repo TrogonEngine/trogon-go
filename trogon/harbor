@@ -58,6 +58,11 @@ case ${TROGON_APPEND:-0} in
     1|2|3) render_flags="${render_flags:-$flags},trogonappend=$TROGON_APPEND" ;;
     *) echo 'TROGON_APPEND must be 0, 1, 2 or 3.' >&2; exit 2 ;;
 esac
+case ${TROGON_AFFINE:-0} in
+    0) ;;
+    1|2) render_flags="${render_flags:-$flags},trogonaffine=$TROGON_AFFINE" ;;
+    *) echo 'TROGON_AFFINE must be 0, 1 or 2.' >&2; exit 2 ;;
+esac
 if [[ -n ${render_flags:-} ]]; then
     opts+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags")
 fi

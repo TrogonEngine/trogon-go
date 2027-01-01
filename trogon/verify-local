@@ -5,6 +5,14 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 cd "$root"
 expected=$(cd "$here/.." && pwd -P)
+# The compiler can lag the checked-out sources even when GOROOT and the
+# bootstrap version match. Check the actual tool selected by the go command.
+if ! go -C "$expected/src" tool compile -d help | grep 'trogonaffine ' >/dev/null; then
+    echo 'Missing the affine compiler pass. Rebuild with the shared fork.' >&2
+    echo "GOWORK=off GOEXPERIMENT='' \"$here/go\" -C \"$expected/src\" install cmd/compile" >&2
+    exit 1
+fi
+printf 'Compiler: %s/compile (trogonaffine available)\n' "$(go -C "$expected/src" env GOTOOLDIR)"
 check() {
     local repo=$1 pkg=$2 got deps name
     shift 2

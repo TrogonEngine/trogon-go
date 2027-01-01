@@ -12,6 +12,35 @@ These instructions require only SSE2 on amd64. The program can run without AVX2.
 
 A call, an external pointer access, a different index, regrouped additions or an extra write causes the matcher to bail out before changing the graph. The ABI stays the same.
 
+## Three-row transforms
+
+The [affine pass](../src/cmd/compile/internal/ssa/trogonaffine.go) looks for three rows of a column-major transform. A point includes translation and a direction omits it. A caller can receive a three-float array or three scalar results, optionally followed by a separate result such as scale.
+
+```go
+func point(m *[16]float32, p [3]float32) [3]float32 {
+    return [3]float32{
+        m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12],
+        m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13],
+        m[2]*p[0] + m[6]*p[1] + m[10]*p[2] + m[14],
+    }
+}
+```
+
+On AMD64 each matrix column fits in one unaligned 16-byte load. The compiler broadcasts the three scalar coefficients, then computes the rows together with three `MULPS` and either two or three `ADDPS` instructions. The fourth lane is discarded. No input vector padding is needed. Returning an array writes eight bytes and then four bytes.
+
+The matcher requires a checked pointer to a complete 16-float matrix, matching coefficients and consistent memory versions for each column. It preserves the order of the additions. Reordered sums, short matrices, mixed lanes and incompatible writes fall back to the normal compiler. The pass stays off on other architectures, with soft floats or with optimization disabled. On AMD64 v3 and v4 it also stays off if the compiler could use fused multiply-add.
+
+From the TrogonEngine root, rebuild the compiler, check the generated instructions and compare five paired samples on 4,096 points per operation.
+
+```sh
+fork="$PWD/forks/trogon-go"
+GOWORK=off GOEXPERIMENT='' "$fork/trogon/go" -C "$fork/src" install cmd/compile
+GOWORK=off "$fork/trogon/go" -C "$fork/src" test -count=1 -run '^TestTrogonAffine$' cmd/compile/internal/test
+"$fork/trogon/bench-vectors" --compiler-only "$PWD/output/trogon-go"
+```
+
+The benchmark writes `affine-0.txt` and `affine-1.txt` in the results directory. Set `TROGON_AFFINE=2` with `dev-build` or `harbor` for compiler diagnostics. Use level 1 for performance comparisons. Only the renderer package receives the flag. Existing settings for append, the vector passes and floating-point contraction are preserved.
+
 ## Vector components across branches
 
 The cloth solver updates both endpoints of a constraint conditionally. A later read of a temporary vector can force the compiler to write its components to the stack and load them again. With `-d=trogonlanes=2`, the compiler can instead select a component from the incoming values at a branch join using a scalar SSA phi. The arithmetic and indexing checks stay in place.

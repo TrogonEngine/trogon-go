@@ -50,6 +50,11 @@ if [[ $1 == build ]]; then
     package=$(cd "$2" && pwd -P)
     mode=${TROGON_APPEND:-0}
     [[ $mode == 0 || $mode == 1 ]] || fail 'TROGON_APPEND must be 0 or 1 for a benchmark.'
+    case ${TROGON_AFFINE:-0} in
+        0) affine= ;;
+        1) affine=,trogonaffine=1 ;;
+        *) fail 'TROGON_AFFINE must be 0 or 1 for a benchmark.' ;;
+    esac
     "$go" tool compile -d help | grep 'trogonappend ' >/dev/null || fail 'Rebuild the fork compiler first.'
     "$go" -C "$root/harbor" list -mod=readonly -m -f '{{.Path}} {{.Dir}}' \
         github.com/trogonengine/{trogon,gpu,audio,platform,goffi} >"$package/modules.txt"
@@ -82,7 +87,7 @@ if [[ $1 == build ]]; then
         cap=",pgoinlinebudget=$budget"
     fi
     flags+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=$lanes,trogonauto=0$cap"
-        "-gcflags=github.com/trogonengine/trogon/render=-d=trogonappend=$mode$cap")
+        "-gcflags=github.com/trogonengine/trogon/render=-d=trogonappend=$mode$affine$cap")
     printf '%s\n' "${flags[@]}" >"$package/flags.txt"
     "$go" -C "$root/harbor" build "${flags[@]}" -o "$package/harbor" .
     "$package/harbor" -stage "$package/harbor.stage.json" -check-stage

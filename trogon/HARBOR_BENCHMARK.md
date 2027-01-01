@@ -1,5 +1,7 @@
 # Measuring the Harbor walk
 
+To isolate the compiler's [three-row transform pass](FAST_PATHS.md#three-row-transforms), build two packages with `TROGON_AFFINE=0` and `TROGON_AFFINE=1`. Keep `TROGON_APPEND`, the PGO profile and all other options identical. The recorded renderer flags in `flags.txt` include `trogonaffine=1` only in the enabled build.
+
 ## Try the live build
 
 From the multi-repository workspace root, run the updated game in your desktop session. The launcher supplies the delivery route, time of day, TAA and 72 FPS cap. The report path must be new. Use the installed fork compiler for the build.
