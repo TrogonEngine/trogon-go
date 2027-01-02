@@ -72,7 +72,23 @@ func main() {
 			data = data[24:]
 		}
 	}
-	relatives(plain, func(a, v uint64) { want[move(a)] = move(v) })
+	// moduledata.epclntab is a one-past-end pointer. If the next ELF
+	// section is adjacent it can start at the same address and move
+	// independently during packing. Only disambiguate this specific
+	// moduledata field (see runtime/symtab.go and ld/symtab.go).
+	module, pcln := plain.Section(".go.module"), plain.Section(".gopclntab")
+	const epclntabOffset = 44 * 8 // ARM64 moduledata
+	relatives(plain, func(a, v uint64) {
+		if module != nil && pcln != nil && a == module.Addr+epclntabOffset && v == pcln.Addr+pcln.Size {
+			end := packed.Section(pcln.Name)
+			if end == nil || end.Size != pcln.Size {
+				log.Fatal("pclntab changed during packing")
+			}
+			want[move(a)] = end.Addr + end.Size
+			return
+		}
+		want[move(a)] = move(v)
+	})
 	init := value(packed, elf.DT_INIT_ARRAY)
 	if want[init] == 0 {
 		log.Fatal("missing constructor")

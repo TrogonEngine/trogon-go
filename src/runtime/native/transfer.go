@@ -77,9 +77,8 @@ func invoke()
 func playback()
 
 var (
-	voidPC     = codePointer(abi.FuncPCABI0(invokeVoid))
-	invokePC   = codePointer(abi.FuncPCABI0(invoke))
-	playbackPC = codePointer(abi.FuncPCABI0(playback))
+	voidPC   = codePointer(abi.FuncPCABI0(invokeVoid))
+	invokePC = codePointer(abi.FuncPCABI0(invoke))
 )
 
 // codePointer reinterprets a static assembly entry for runtime.cgocall.
@@ -146,30 +145,6 @@ func (p *program) callVoid(fn unsafe.Pointer, args []unsafe.Pointer) syscall.Err
 var run = invokeProgram
 var runVoid = (*program).callVoid
 
-// The return register and OS error need separate storage. Keep the
-// pooled frame stable through callbacks and copy the scalar into dst
-// only after returning to Go, when the caller's stack may have moved.
-func (p *program) callWord(fn, dst unsafe.Pointer, args []unsafe.Pointer) syscall.Errno {
-	frame := frames.Get().(*outbound)
-	frame.Reg = registers{}
-	frame.PC, frame.Count, frame.Vectors = uintptr(fn), 0, 0
-	p.packWords(frame.Reg.I[:], args)
-	transition(invokePC, unsafe.Pointer(frame))
-	if dst != nil {
-		if p.result.size == 4 {
-			*(*uint32)(dst) = uint32(frame.Reg.I[0])
-		} else {
-			*(*uintptr)(dst) = frame.Reg.I[0]
-		}
-	}
-	code := syscall.Errno(frame.Error)
-	runtime.KeepAlive(fn)
-	runtime.KeepAlive(args)
-	runtime.KeepAlive(dst)
-	frames.Put(frame)
-	return code
-}
-
 func invokeProgram(p *program, fn, dst unsafe.Pointer, args []unsafe.Pointer) (syscall.Errno, error) {
 	if p.wordResult {
 		return p.callWord(fn, dst, args), nil
@@ -221,7 +196,8 @@ type sequence struct {
 func replay(first *BatchCall, n int) {
 	seq := sequence{first, n}
 	// playback consumes both fields before executing the first command.
-	playbackTransition(playbackPC, &seq)
+	// Resolve here so binaries without replay can discard its trampoline.
+	playbackTransition(codePointer(abi.FuncPCABI0(playback)), &seq)
 }
 
 // ClosureFunc sees one pointer to storage per argument. The result pointer
