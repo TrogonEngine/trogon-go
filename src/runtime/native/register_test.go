@@ -38,14 +38,8 @@ func TestNarrowRegisterTransfer(t *testing.T) {
 }
 
 func TestVoidRegisterPlan(t *testing.T) {
-	limit := 6
-	if arm {
-		limit = 8
-	} else if win64 {
-		limit = 4
-	}
 	u, v := types.UInt64TypeDescriptor, types.VoidTypeDescriptor
-	words := []*descriptor{u, u, u, u, u, u, u, u, u}
+	words := []*descriptor{u, u, u, u, u, u, u, u, u, u, u}
 	for _, tc := range []struct {
 		name   string
 		result *descriptor
@@ -54,8 +48,15 @@ func TestVoidRegisterPlan(t *testing.T) {
 		want   bool
 	}{
 		{"empty", v, 0, nil, true},
-		{"full", v, 0, words[:limit], true},
-		{"spill", v, 0, words[:limit+1], false},
+		{"seven", v, 0, words[:7], true},
+		{"eight", v, 0, words[:8], true},
+		{"nine", v, 0, words[:9], !(arm && apple)},
+		{"ten", v, 0, words[:10], !(arm && apple)},
+		{"eleven", v, 0, words, false},
+		{"float-tail", v, 0, append(words[:7:7], types.DoubleTypeDescriptor), false},
+		{"narrow-tail", v, 0, append(words[:7:7], types.UInt16TypeDescriptor), false},
+		{"variadic-tail", v, 6, words[:8], false},
+		{"result-eight", u, 0, words[:8], false},
 		{"result", u, 0, words[:1], false},
 		{"variadic", v, 1, words[:2], false},
 		{"float", v, 0, []*descriptor{types.DoubleTypeDescriptor}, false},
@@ -65,8 +66,42 @@ func TestVoidRegisterPlan(t *testing.T) {
 		if err := PrepareVariadic(&sig, types.DefaultCall, tc.fixed, tc.result, tc.input); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if got := sig.Program.(*program).voidWords; got != tc.want {
+		p := sig.Program.(*program)
+		if !p.voidWords && p.wordsOnly && p.stack != 0 {
+			t.Errorf("%s: general call would lose stack arguments", tc.name)
+		}
+		if got := p.voidWords; got != tc.want {
 			t.Errorf("%s: voidWords = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestWordResultPlan(t *testing.T) {
+	u, i := types.UInt64TypeDescriptor, types.SInt32TypeDescriptor
+	pair := []*descriptor{u, u}
+	for _, tc := range []struct {
+		name   string
+		result *descriptor
+		fixed  int
+		args   []*descriptor
+		want   bool
+	}{
+		{"status", i, 0, pair, true},
+		{"wide", u, 0, pair, true},
+		{"pointer", types.PointerTypeDescriptor, 0, nil, true},
+		{"floating", types.DoubleTypeDescriptor, 0, pair, false},
+		{"floating-input", i, 0, []*descriptor{types.FloatTypeDescriptor}, false},
+		{"narrow", types.UInt16TypeDescriptor, 0, pair, false},
+		{"aggregate", &descriptor{Kind: types.StructType, Members: pair[:1]}, 0, pair, false},
+		{"variadic", i, 1, pair, false},
+		{"spill", i, 0, []*descriptor{u, u, u, u, u, u, u, u, u}, false},
+	} {
+		var sig types.CallInterface
+		if err := PrepareVariadic(&sig, types.DefaultCall, tc.fixed, tc.result, tc.args); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := sig.Program.(*program).wordResult; got != tc.want {
+			t.Errorf("%s: wordResult = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

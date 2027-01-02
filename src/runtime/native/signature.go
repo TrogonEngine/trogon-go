@@ -73,11 +73,12 @@ type valuePlan struct {
 	parts            []transfer
 }
 type program struct {
-	// Common case: each argument goes directly to its matching integer
-	// register. A negative width requests sign extension.
+	// Consecutive integer words. Fixed void signatures may also use
+	// a contiguous suffix on the native stack. A negative width requests sign extension.
+	wordResult     bool // scalar result in the first integer register
 	wordsOnly      bool
 	voidWords      bool // fixed signature that needs no return storage
-	widths         [8]int8
+	widths         [maxVoidWords]int8
 	convention     types.CallingConvention
 	fixed          int
 	result         valuePlan
@@ -169,6 +170,16 @@ func layout(t *descriptor, depth int, budget *int) (shape, bool) {
 		v.lane = 0
 	}
 	return v, (t.Alignment == 0 || t.Alignment == v.align) && (t.Size == 0 || t.Size == v.size)
+}
+
+func wordRegisters() int {
+	if arm {
+		return 8
+	}
+	if win64 {
+		return 4
+	}
+	return 6
 }
 
 type cursor struct{ i, f, stack uintptr }
@@ -326,6 +337,7 @@ func compile(dst *types.CallInterface, cc types.CallingConvention, fixed int, ou
 	} else if len(out.Members) != 0 {
 		return types.ErrInvalidTypeDefinition
 	}
+	fixedVoid := fixed == 0 && out.Kind == types.VoidType
 	p.wordsOnly = !p.result.indirect && len(args) <= len(p.widths)
 	for i, t := range args {
 		if t == nil {
@@ -344,7 +356,13 @@ func compile(dst *types.CallInterface, cc types.CallingConvention, fixed int, ou
 			return ErrTooManyArguments
 		}
 		if p.wordsOnly {
-			if v.indirect || len(v.parts) != 1 || v.parts[0].location != uintptr(i)*8 || v.size != 4 && v.size != 8 {
+			// Only admit consecutive native word slots. Apple ARM64
+			// packs stack arguments at their natural alignment instead.
+			want := uintptr(i) * 8
+			if fixedVoid && i >= wordRegisters() && !(arm && apple) && s.integer != 0 && t.Kind != types.StructType {
+				want = spillBase + uintptr(i-wordRegisters())*8
+			}
+			if v.indirect || len(v.parts) != 1 || v.parts[0].location != want || v.size != 4 && v.size != 8 {
 				p.wordsOnly = false
 			} else {
 				p.widths[i] = int8(v.size)
@@ -356,7 +374,10 @@ func compile(dst *types.CallInterface, cc types.CallingConvention, fixed int, ou
 		p.in = append(p.in, v)
 	}
 	p.stack = round(cur.stack, 8)
-	p.voidWords = p.wordsOnly && fixed == 0 && out.Kind == types.VoidType
+	p.voidWords = p.wordsOnly && fixedVoid
+	p.wordResult = p.wordsOnly && fixed == 0 && out.Kind != types.StructType &&
+		len(p.result.parts) == 1 && p.result.parts[0].location == 0 &&
+		(p.result.size == 4 || p.result.size == 8)
 	p.vectors = cur.f
 	*dst = types.CallInterface{Convention: cc, ArgCount: len(args), ArgTypes: append([]*descriptor(nil), args...), ReturnType: out, Flags: resultFlags(out, p.result), StackBytes: p.stack, FixedArgCount: fixed, Program: p}
 	return nil
