@@ -72,10 +72,12 @@ func readValue(to unsafe.Pointer, v valuePlan, reg *registers, stack unsafe.Poin
 	}
 }
 
+func invokeVoid()
 func invoke()
 func playback()
 
 var (
+	voidPC     = codePointer(abi.FuncPCABI0(invokeVoid))
 	invokePC   = codePointer(abi.FuncPCABI0(invoke))
 	playbackPC = codePointer(abi.FuncPCABI0(playback))
 )
@@ -100,10 +102,46 @@ func transition(fn, arg unsafe.Pointer) int32
 //go:noescape
 func playbackTransition(fn unsafe.Pointer, arg *sequence) int32
 
+// A fixed void call using only integer registers needs no result storage.
+// The trampoline reads this entire frame before the foreign call and
+// returns the thread error through the transition's 32-bit result. It must
+// never access the frame after a callback could have moved the Go stack.
+type voidFrame struct {
+	PC   uintptr
+	Args [8]uintptr
+}
+
+//go:linkname voidTransition runtime.cgocall
+//go:noescape
+func voidTransition(fn unsafe.Pointer, arg *voidFrame) int32
+
+func (p *program) packWords(words []uintptr, args []unsafe.Pointer) {
+	for i, ptr := range args {
+		switch p.widths[i] {
+		case 4:
+			words[i] = uintptr(*(*uint32)(ptr))
+		case -4:
+			words[i] = uintptr(*(*int32)(ptr))
+		default:
+			words[i] = *(*uintptr)(ptr)
+		}
+	}
+}
+
+func (p *program) callVoid(fn unsafe.Pointer, args []unsafe.Pointer) syscall.Errno {
+	f := voidFrame{PC: uintptr(fn)}
+	p.packWords(f.Args[:], args)
+	code := voidTransition(voidPC, &f)
+	runtime.KeepAlive(fn)
+	runtime.KeepAlive(args)
+	return syscall.Errno(uint32(code))
+}
+
 // Keep user storage reachable even though native registers are untyped.
-// Passing through this variable also ensures addresses supplied by ordinary
+// Passing through these variables ensures addresses supplied by ordinary
 // callers escape before any pointer values are copied into the frame.
 var run = invokeProgram
+var runVoid = (*program).callVoid
 
 func invokeProgram(p *program, fn, dst unsafe.Pointer, args []unsafe.Pointer) (syscall.Errno, error) {
 	frame := frames.Get().(*outbound)
@@ -118,16 +156,7 @@ func invokeProgram(p *program, fn, dst unsafe.Pointer, args []unsafe.Pointer) (s
 	}
 	var copies [][]byte
 	if p.wordsOnly {
-		for i, ptr := range args {
-			switch p.widths[i] {
-			case 4:
-				frame.Reg.I[i] = uintptr(*(*uint32)(ptr))
-			case -4:
-				frame.Reg.I[i] = uintptr(*(*int32)(ptr))
-			default:
-				frame.Reg.I[i] = *(*uintptr)(ptr)
-			}
-		}
+		p.packWords(frame.Reg.I[:], args)
 	} else {
 		for i, v := range p.in {
 			ptr := args[i]

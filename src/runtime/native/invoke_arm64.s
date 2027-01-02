@@ -92,3 +92,25 @@ dispatch:
 	LDP	80(RSP), (R29, R30)
 	ADD	$96, RSP
 	RET
+
+// R0 holds a movable stack address only until the last argument load.
+TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
+	SUB	$16, RSP
+	STP	(R29, R30), 0(RSP)
+	MOVD	voidFrame_PC(R0), R16
+	LDP	voidFrame_Args+16(R0), (R2, R3)
+	LDP	voidFrame_Args+32(R0), (R4, R5)
+	LDP	voidFrame_Args+48(R0), (R6, R7)
+	LDP	voidFrame_Args(R0), (R0, R1)
+#ifdef GOOS_windows
+	MOVW	ZR, 0x68(R18_PLATFORM)
+	CALL	(R16)
+	MOVWU	0x68(R18_PLATFORM), R0
+#else
+	CALL	(R16)
+	CALL	tn_errno(SB)
+	MOVWU	(R0), R0
+#endif
+	LDP	0(RSP), (R29, R30)
+	ADD	$16, RSP
+	RET

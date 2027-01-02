@@ -35,3 +35,14 @@ awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 == "TrogonEntry" {print
     "$here/nativeentry/testdata/probe.c" -o "$tmp/probe.o"
 "${LLD:-ld.lld}" -shared -o "$tmp/probe.so" "$tmp/probe.o"
 timeout 60s "${runner[@]}" "$tmp/entry" "$tmp/probe.so"
+
+# Exercise the prepared void adapter on both CI architectures. Keep the
+# independent ABI fixture separate from the cgo-disabled Go executable.
+"${CLANG:-clang}" --target="$target" -ffreestanding -fPIC -O2 -Wall -Werror -c \
+    "$here/nativeentry/testdata/modes.c" -o "$tmp/modes.o"
+"${LLD:-ld.lld}" -shared -o "$tmp/modes.so" "$tmp/modes.o"
+"$go" -C "$src" test -c -tags=trogonnative,trogonimmediate \
+    -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/void.test" runtime/native
+TROGON_MODES_LIBRARY="$tmp/modes.so" timeout 60s "${runner[@]}" "$tmp/void.test" \
+    -test.v -test.timeout=50s -test.run='^TestModeVoidRegisters$' | tee "$tmp/void.log"
+grep -q '^--- PASS: TestModeVoidRegisters ' "$tmp/void.log"

@@ -76,6 +76,7 @@ type program struct {
 	// Common case: each argument goes directly to its matching integer
 	// register. A negative width requests sign extension.
 	wordsOnly      bool
+	voidWords      bool // fixed signature that needs no return storage
 	widths         [8]int8
 	convention     types.CallingConvention
 	fixed          int
@@ -86,8 +87,13 @@ type program struct {
 	stack, vectors uintptr
 }
 
+func (p *program) matchesHeader(s *types.CallInterface) bool {
+	return p != nil && p.fixed == s.FixedArgCount && p.convention == s.Convention &&
+		p.output == s.ReturnType && len(p.types) == len(s.ArgTypes)
+}
+
 func (p *program) matches(s *types.CallInterface) bool {
-	if p == nil || p.fixed != s.FixedArgCount || p.convention != s.Convention || p.output != s.ReturnType || len(p.types) != len(s.ArgTypes) {
+	if !p.matchesHeader(s) {
 		return false
 	}
 	for i, t := range p.types {
@@ -350,6 +356,7 @@ func compile(dst *types.CallInterface, cc types.CallingConvention, fixed int, ou
 		p.in = append(p.in, v)
 	}
 	p.stack = round(cur.stack, 8)
+	p.voidWords = p.wordsOnly && fixed == 0 && out.Kind == types.VoidType
 	p.vectors = cur.f
 	*dst = types.CallInterface{Convention: cc, ArgCount: len(args), ArgTypes: append([]*descriptor(nil), args...), ReturnType: out, Flags: resultFlags(out, p.result), StackBytes: p.stack, FixedArgCount: fixed, Program: p}
 	return nil

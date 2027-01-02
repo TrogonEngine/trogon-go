@@ -90,3 +90,13 @@ uint64_t apply_many(many_cb cb) { return cb(1,2,3,4,5,6,7,8,9,10); }
 void record_eight(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
     counter = a+2*b+3*c+4*d+5*e+6*f+7*g+8*h;
 }
+
+void reset_counter(void) { counter = 0; }
+
+// Run a reentrant callback before publishing both the result and errno.
+// Receiving the TLS accessor as an argument keeps the fixture freestanding.
+void record_void(uintptr_t (*cb)(uintptr_t), int *(*error_slot)(void),
+                 uint32_t a, int32_t b, uint64_t c, uint32_t d) {
+    counter = cb(c) + (uint64_t)a + 3*(int64_t)b + 5*(uint64_t)d;
+    *error_slot() = 123;
+}
