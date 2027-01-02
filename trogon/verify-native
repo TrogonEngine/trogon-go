@@ -5,6 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 cd "$here/../../.."
 unset GOWORK
+studio=./editor/cmd/studio
+if [[ -d trogon/authoring/editor ]]; then studio=./authoring/editor/cmd/studio; fi
 export CC=/no/cc CGO_ENABLED=0 GOFLAGS=''
 # Package selection and module selection are separate. Old dependencies
 # can still request a provider that no selected source imports.
@@ -51,10 +53,10 @@ audit() {
 for GOOS in linux windows darwin; do
     for GOARCH in amd64 arm64; do
         export GOOS GOARCH
-        audit trogon native ./editor/cmd/studio
+        audit trogon native "$studio"
         if [[ $GOOS == linux ]]; then
-            for tags in trogonnative trogonnative,trogonimmediate; do
-                audit trogon native -tags="$tags" ./editor/cmd/studio
+            for tags in trogonnative trogonnative,trogonimmediate trogonnative,trogonimmediate,trogonwords; do
+                audit trogon native -tags="$tags" "$studio"
                 audit harbor native -tags="$tags" .
             done
         fi

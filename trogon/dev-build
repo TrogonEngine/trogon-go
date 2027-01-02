@@ -4,7 +4,16 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 selection=${TROGON_TARGET:-all}
-packages=(./editor/cmd/studio ./agents/cmd/mcp-bridge github.com/trogonengine/harbor)
+# Resolve the live SDK separately from Harbor's selected module.
+authoring=.
+meshshader="$root/trogon/render/meshshader"
+video="$root/trogon/render/video"
+if [[ -d "$root/trogon/authoring/editor" ]]; then
+    authoring=./authoring
+    meshshader="$root/trogon/graphics/render/pipeline/meshshader"
+    video="$root/trogon/graphics/render/media/video"
+fi
+packages=("$authoring/editor/cmd/studio" "$authoring/agents/cmd/mcp-bridge" github.com/trogonengine/harbor)
 case $selection in
     all) ;;
     studio) packages=("${packages[0]}") ;;
@@ -53,14 +62,15 @@ suffix=$("$here/go" env GOEXE)
 tags=agentapi,trogonruntime
 case ${TROGON_NATIVE_CALLS:-0} in
     0) ;;
-    1|2)
+    1|single|2)
         if [[ $target != $'linux\namd64' && $target != $'linux\narm64' ]]; then
             echo 'TROGON_NATIVE_CALLS requires linux/amd64 or linux/arm64.' >&2
             exit 2
         fi
         tags+=,trogonnative
-        if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonimmediate; fi ;;
-    *) echo 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' >&2; exit 2 ;;
+        if [[ $TROGON_NATIVE_CALLS != 1 ]]; then tags+=,trogonimmediate; fi
+        if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonwords; fi ;;
+    *) echo 'TROGON_NATIVE_CALLS must be 0, 1, single or 2.' >&2; exit 2 ;;
 esac
 if [[ ${TROGON_INDICES:-0} == 1 ]]; then
     tags+=,trogonindices
@@ -83,12 +93,11 @@ if [[ ${TROGON_NATIVE_TOOLS:-0} == 1 && $selection != mcp-bridge ]]; then
         echo 'TROGON_NATIVE_TOOLS=1 requires a native Linux build.' >&2
         exit 1
     fi
-    render="$root/trogon/render"
-    "${CC:-cc}" -std=c11 -O2 "$render/meshshader/tools/native.c" "$render/meshshader/tools/preview.c" \
+    "${CC:-cc}" -std=c11 -O2 "$meshshader/tools/native.c" "$meshshader/tools/preview.c" \
         -o "$out/trogon-meshshader" -lvulkan
     flags=$(pkg-config --cflags --libs gstreamer-app-1.0 gstreamer-video-1.0)
     read -r -a gst_flags <<< "$flags"
-    "${CC:-cc}" -std=c11 -O2 "$render/video/tools/gstreamer.c" -o "$out/trogon-gstreamer" "${gst_flags[@]}"
+    "${CC:-cc}" -std=c11 -O2 "$video/tools/gstreamer.c" -o "$out/trogon-gstreamer" "${gst_flags[@]}"
     tags+=,trogon_meshshader,trogon_gstreamer,trogon_rayquery
 fi
 flags='trogonauto=1,trogonvec=1'
@@ -102,7 +111,7 @@ linkcache="-trogonlinkcache=${TROGON_LINKCACHE:-1}"
 # the simulation rounding policy, when specializing cloth and rendering.
 gcflags="-gcflags=github.com/trogonengine/...=-d=$flags"
 clothflags="-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=$flags,trogonlanes=${TROGON_LANES:-1}"
-compilerFlags=("$gcflags" "$clothflags")
+compilerFlags=("$gcflags" "$clothflags" "${clothflags/physics\/cloth/simulation/physics/cloth}")
 matrixflag=
 if [[ ${TROGON_MATRIX:-0} == 1 ]]; then
     matrix=trogonmatrix=1
@@ -125,7 +134,8 @@ case ${TROGON_AFFINE:-0} in
     *) echo 'TROGON_AFFINE must be 0, 1 or 2.' >&2; exit 2 ;;
 esac
 if [[ -n "$render_flags" ]]; then
-    compilerFlags+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags")
+    compilerFlags+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags"
+                    "-gcflags=github.com/trogonengine/trogon/graphics/render=-d=$render_flags")
 fi
 opts=(-buildvcs=false "-tags=$tags" "${compilerFlags[@]}" "$linkcache")
 if [[ ${TROGON_FAST:-0} == 1 ]]; then

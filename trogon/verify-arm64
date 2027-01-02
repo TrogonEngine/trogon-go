@@ -42,13 +42,15 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/trogon-arm64.XXXXXXXX")
 out=$(cd "$out" && pwd -P)
 trap 'rm -rf -- "$out"' EXIT
 unset GOOS GOARCH GOARM64
+vec=core/vec
+if [[ -d "$engine/foundation/core/vec" ]]; then vec=foundation/core/vec; fi
 export GOWORK=off GOFLAGS=''
 "$go" version
 
 # Run subprocess-based codegen checks on the build host. All the remaining
 # tests run as ARM64 binaries, without requiring a system binfmt handler.
 GOEXPERIMENT=simd "$go" -C "$engine" test -count=1 \
-    -run '^Test(NEONKernels|ScalarTierHasNoFusedInstructions)$' ./core/vec
+    -run '^Test(NEONKernels|ScalarTierHasNoFusedInstructions)$' "./$vec"
 export GOOS=linux GOARCH=arm64 GOARM64=v8.0
 if [[ ${TROGON_NATIVE_CALLS:-0} != 0 ]]; then
     # The native runtime requires the glibc dynamic loader.
@@ -56,16 +58,17 @@ if [[ ${TROGON_NATIVE_CALLS:-0} != 0 ]]; then
     echo 'Native draw callbacks linux/arm64'
     case $TROGON_NATIVE_CALLS in
         1) tags=trogonnative ;;
-        2) tags=trogonnative,trogonimmediate ;;
-        *) echo 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' >&2; exit 2 ;;
+        single) tags=trogonnative,trogonimmediate ;;
+        2) tags=trogonnative,trogonimmediate,trogonwords ;;
+        *) echo 'TROGON_NATIVE_CALLS must be 0, 1, single or 2.' >&2; exit 2 ;;
     esac
     GOWORK="$engine/go.work" "$go" -C "$engine" test -c -mod=readonly -tags="$tags" \
         -o "$out/native.test" github.com/trogonengine/gpu/internal/hal/vulkan/vk
-    "${runner[@]}" "$out/native.test" -test.v -test.timeout=2m -test.run='^Test(TrogonNative|TrogonScopeIndirect|CmdList)'
+    "${runner[@]}" "$out/native.test" -test.v -test.timeout=2m -test.run='^Test(TrogonNative|TrogonWordCalls|TrogonScopeIndirect|CmdList)'
 fi
 for experiment in '' simd; do
-    echo "core/vec linux/arm64 GOEXPERIMENT=${experiment:-none}"
-    GOEXPERIMENT=$experiment "$go" -C "$engine" test -c -o "$out/vec.test" ./core/vec
+    echo "$vec linux/arm64 GOEXPERIMENT=${experiment:-none}"
+    GOEXPERIMENT=$experiment "$go" -C "$engine" test -c -o "$out/vec.test" "./$vec"
     "${runner[@]}" "$out/vec.test" -test.short -test.timeout=2m
 done
 

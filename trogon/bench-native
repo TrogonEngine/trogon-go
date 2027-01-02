@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Compare individual calls with and without generated argument frames.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 2 || $# == 3 ]] || fail 'Usage: bench-native build|run|report DIR [blocks]'
+blocks=${3:-5}
+[[ $blocks =~ ^[1-9][0-9]?$ ]] || fail 'Use 1 to 99 blocks.'
+export GOWORK=off CGO_ENABLED=0
+unset TROGON_WALK_TRACE TROGON_WALK_PROFILE TROGON_WALK_CALLS
+if [[ $1 == build ]]; then mkdir -- "$2"; fi
+out=$(cd "$2" && pwd -P)
+for v in draws both; do
+    dir=$out/$v
+    if [[ $1 == build ]]; then
+        TROGON_WALK_CALLS=$v "$here/bench-harbor" build "$dir"
+    fi
+    (cd "$dir" && sha256sum -c --quiet manifest.sha256)
+    grep -Fq 'CGO_ENABLED=0' "$dir/build.txt" || fail 'cgo enabled'
+    if grep -Ei 'goffi|runtime/cgo' "$dir/build.txt" "$dir/modules.txt"; then fail 'unexpected native dependency'; fi
+    "$here/go" tool nm "$dir/harbor" | awk '
+      /runtime\/native\.CallBatch|runtime\/native\.playback|vk\.\(\*CmdList\)\.(prepareBatch|flushBatch)/ {print; bad=1}
+      END {exit bad}' || fail 'native replay found'
+done
+cmp "$out/draws/sources.txt" "$out/both/sources.txt"
+cmp "$out/draws/modules.txt" "$out/both/modules.txt"
+grep -Fxq -- '-tags=trogonnative,trogonimmediate' "$out/draws/flags.txt" || fail 'unexpected control tags'
+cmp <(sed 's/^-tags=trogonnative,trogonimmediate$/&,trogonwords/' "$out/draws/flags.txt") "$out/both/flags.txt"
+case $1 in
+    build) exit 0 ;;
+    run)
+        export TROGON_WALK_FPS=72
+        for w in 0 20; do
+            for ((b=1; b<=blocks; b++)); do
+                order=(draws both both draws)
+                if ((b%2 == 0)); then order=(both draws draws both); fi
+                for i in 0 1 2 3; do
+                    "$here/bench-harbor" run "$out/${order[i]}" "w${w}b$b-$((i+1))" "$w" shadows
+                done
+            done
+        done ;;
+    report) ;;
+    *) fail 'Use build, run or report.' ;;
+esac
+"$here/go" run "$here/walkcompare/main.go" "$out" "$blocks"

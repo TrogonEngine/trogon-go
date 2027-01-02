@@ -145,7 +145,7 @@ GOWORK=off "$F/go" -C "$F/../src" test -bench=. -benchmem runtime/native
 
 Trogon Native handles loader calls, prepared signatures, callbacks and batches by default. On Linux amd64 and arm64 with glibc, `TROGON_NATIVE_CALLS=1` adds `-tags=trogonnative` to `dev-build`, `harbor` and `bench-harbor build`. This selects the [specialized adapter](../src/runtime/trogon_native_linux.go) for immediate `vkCmdDraw` and `vkCmdDrawIndexed` calls. Held commands still use batch replay.
 
-Set `TROGON_NATIVE_CALLS=2` to request immediate Vulkan render passes and enable the public `RunVulkanDrawScope` path on ordinary passes. The driver always runs with full runtime transitions or inside an entered native scope. [Immediate calls and native draw scopes](NATIVE.md#immediate-calls-and-native-draw-scopes) documents the separate Safe, Fast and Direct contracts, GC constraints, measurements and reproduction steps.
+Use `TROGON_NATIVE_CALLS=single` for individual Vulkan calls in render and compute passes. Set `TROGON_NATIVE_CALLS=2` to additionally enable generated argument frames with a matching GPU checkout. See the [Harbor comparison](HARBOR_BENCHMARK.md#individual-native-calls). The driver always runs with full runtime transitions or inside an entered native scope. [Immediate calls and native draw scopes](NATIVE.md#immediate-calls-and-native-draw-scopes) documents the separate Safe, Fast and Direct contracts, GC constraints, measurements and reproduction steps.
 
 Run the following from the workspace root. The Vulkan tests need a working Vulkan driver. Benchmark timings cover command recording and exclude queue execution.
 

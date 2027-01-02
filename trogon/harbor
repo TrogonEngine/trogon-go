@@ -13,15 +13,16 @@ if [[ ${TROGON_RUNTIME:-0} == 1 ]]; then
 fi
 case ${TROGON_NATIVE_CALLS:-0} in
     0) ;;
-    1|2)
+    1|single|2)
         target=$("$here/go" env GOOS GOARCH)
         if [[ $target != $'linux\namd64' && $target != $'linux\narm64' ]]; then
             echo 'TROGON_NATIVE_CALLS requires linux/amd64 or linux/arm64.' >&2
             exit 2
         fi
         tags=${tags:+$tags,}trogonnative
-        if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonimmediate; fi ;;
-    *) echo 'TROGON_NATIVE_CALLS must be 0, 1 or 2.' >&2; exit 2 ;;
+        if [[ $TROGON_NATIVE_CALLS != 1 ]]; then tags+=,trogonimmediate; fi
+        if [[ $TROGON_NATIVE_CALLS == 2 ]]; then tags+=,trogonwords; fi ;;
+    *) echo 'TROGON_NATIVE_CALLS must be 0, 1, single or 2.' >&2; exit 2 ;;
 esac
 case ${TROGON_INDICES:-0} in
     0) ;;
@@ -67,7 +68,8 @@ case ${TROGON_MATRIX:-0} in
     *) echo 'TROGON_MATRIX must be 0 or 1.' >&2; exit 2 ;;
 esac
 if [[ ${TROGON_VEC:-1} == 1 ]]; then
-    opts+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=${TROGON_LANES:-1},$flags")
+    opts+=("-gcflags=github.com/trogonengine/trogon/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=${TROGON_LANES:-1},$flags"
+        "-gcflags=github.com/trogonengine/trogon/simulation/physics/cloth=-d=trogonabs=1,trogonvec=1,trogonlanes=${TROGON_LANES:-1},$flags")
     if [[ ${TROGON_RENDER_FAST:-0} == 1 ]]; then
         render_flags="trogonabs=1,trogonlanes=${TROGON_LANES:-1},$flags"
     fi
@@ -83,7 +85,8 @@ case ${TROGON_AFFINE:-0} in
     *) echo 'TROGON_AFFINE must be 0, 1 or 2.' >&2; exit 2 ;;
 esac
 if [[ -n ${render_flags:-} ]]; then
-    opts+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags")
+    opts+=("-gcflags=github.com/trogonengine/trogon/render=-d=$render_flags"
+        "-gcflags=github.com/trogonengine/trogon/graphics/render=-d=$render_flags")
 fi
 # Restrict the experiment to the game, leaving the build tools alone.
 if [[ ${TROGON_LOCKED:-0} == 1 || ${TROGON_LOCKED:-0} == 2 ]]; then

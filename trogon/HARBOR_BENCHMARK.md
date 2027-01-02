@@ -32,7 +32,7 @@ TROGON_APPEND=1 "$F/bench-harbor" build "$out/candidate"
 cmp "$out/control/sources.txt" "$out/candidate/sources.txt"
 ```
 
-The runner selects the live renderer and local platform, audio and GPU forks through `harbor.work`. It records GoFFI separately. Each package records Git heads, digests of tracked changes, hashes of untracked files, toolchain hashes, resolved modules and binary metadata. A build fails on source drift. A walk checks the frozen package, compiler and reference stage. Keep those files together. The [CPU load program](walkload/main.go) matches the original reference and runs only during a loaded benchmark.
+The runner selects the live renderer and local platform and GPU forks through `harbor.work`. It checks the standalone audio fork only when the selected packages import it. The live SDK keeps its audio drivers in `mixer/drivers`. The shared Go fork supplies runtime/native. Each package records Git heads, digests of tracked changes, hashes of untracked files, toolchain hashes, resolved modules and binary metadata. A build fails on source drift. A walk checks the frozen package, compiler and reference stage. Keep those files together. The [CPU load program](walkload/main.go) matches the original reference and runs only during a loaded benchmark.
 
 Run the walks sequentially without other benchmarks. Complete the idle and loaded series separately. Use at least two blocks for screening, then five for qualification.
 
@@ -111,3 +111,35 @@ TROGON_LIVE_SDK=1 TROGON_APPEND=3 "$F/harbor" -check-stage
 ```
 
 The frustum benchmark amortizes preparation over repeated ranges. End-to-end timings include preparation. The portable reference remains available with `GOEXPERIMENT=''`.
+
+## Individual native calls
+
+Use a matching GPU checkout and the shared Go fork. The comparison keeps both render and compute passes immediate. An occlusion pass can defer recording until its query resets are known, but each deferred driver command still receives its own runtime transition. The control uses the same fixed draw adapters as the candidate. Only the generated argument frames change. Keep other workloads off the machine during scored walks.
+
+```sh
+F="$PWD/forks/trogon-go/trogon"
+out=$(mktemp -d "$PWD/output/harbor/native.XXXXXXXX")/comparison
+"$F/bench-native" build "$out"
+"$F/bench-native" run "$out" 5
+"$F/bench-native" report "$out" 5
+```
+
+Each block uses ABBA or BAAB in alternating order. Five blocks give ten walks per build and load condition, 40 walks in all. The 20-worker series deliberately loads the full reference CPU. The report uses the median of each per-walk metric. Peak RSS in MiB covers the Harbor process including startup. Allocation volume is Go heap traffic per interval in the timed walk. It differs from retained memory.
+
+Use `TROGON_WALK_CALLS` with `bench-harbor build` to isolate the two switches. All four combinations require a current local GPU module and Linux amd64 or arm64.
+
+| Value | Dedicated draw adapters | Generated argument frames |
+| --- | --- | --- |
+| generic | off | off |
+| draws | on | off |
+| words | off | on |
+| both | on | on |
+
+The fixed 72 FPS cap remains the default. Keep uncapped comparisons separate and profile in a separate session. The CPU profile covers timed play after warm-up. Traces and CPU profiles are mutually exclusive.
+
+```sh
+TROGON_WALK_FPS=0 "$F/bench-harbor" run "$out/draws" uncapped 0 shadows
+TROGON_WALK_FPS=0 "$F/bench-harbor" run "$out/both" uncapped 0 shadows
+TROGON_WALK_FPS=0 TROGON_WALK_PROFILE=1 "$F/bench-harbor" run "$out/both" cpu 0 shadows
+GOWORK=off "$F/go" tool pprof -top "$out/both/harbor" "$out/both/cpu/play.pprof"
+```
