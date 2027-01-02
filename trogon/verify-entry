@@ -41,9 +41,12 @@ timeout 60s "${runner[@]}" "$tmp/entry" "$tmp/probe.so"
 "${CLANG:-clang}" --target="$target" -ffreestanding -fPIC -O2 -Wall -Werror -c \
     "$here/nativeentry/testdata/modes.c" -o "$tmp/modes.o"
 "${LLD:-ld.lld}" -shared -o "$tmp/modes.so" "$tmp/modes.o"
-"$go" -C "$src" test -c -tags=trogonnative,trogonimmediate \
-    -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/void.test" runtime/native
-TROGON_MODES_LIBRARY="$tmp/modes.so" timeout 60s "${runner[@]}" "$tmp/void.test" \
-    -test.v -test.timeout=50s -test.run='^TestMode(VoidRegisters|WordCalls)$' | tee "$tmp/void.log"
-grep -q '^--- PASS: TestModeVoidRegisters ' "$tmp/void.log"
-grep -q '^--- PASS: TestModeWordCalls ' "$tmp/void.log"
+for tags in trogonnative,trogonimmediate trogonnative,trogonimmediate,trogonscalar; do
+    "$go" -C "$src" test -c -tags="$tags" \
+        -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/void.test" runtime/native
+    TROGON_MODES_LIBRARY="$tmp/modes.so" timeout 60s "${runner[@]}" "$tmp/void.test" \
+        -test.v -test.timeout=50s -test.run='^TestMode(VoidRegisters|WordCalls|ScalarConcurrency)$' | tee "$tmp/void.log"
+    grep -q '^--- PASS: TestModeVoidRegisters ' "$tmp/void.log"
+    grep -q '^--- PASS: TestModeWordCalls ' "$tmp/void.log"
+    grep -q '^--- PASS: TestModeScalarConcurrency ' "$tmp/void.log"
+done

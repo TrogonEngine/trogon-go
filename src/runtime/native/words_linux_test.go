@@ -8,6 +8,8 @@ package native_test
 
 import (
 	"runtime/native"
+	"runtime/native/types"
+	"sync"
 	"testing"
 	"unsafe"
 )
@@ -42,4 +44,62 @@ func TestModeWordCalls(t *testing.T) {
 	}); n != 0 {
 		t.Fatal("allocations per three calls", n)
 	}
+}
+
+// BenchmarkWordReturn checks the result and OS error on every native call.
+func BenchmarkWordReturn(b *testing.B) {
+	f := openModes(b)
+	addr := f.addr(b, "status64")
+	slot, err := native.GetSymbol(nil, "__errno_location")
+	if err != nil {
+		b.Fatal(err)
+	}
+	var cif types.CallInterface
+	u := types.UInt64TypeDescriptor
+	if err := native.Prepare(&cif, types.DefaultCall, u, []*types.TypeDescriptor{types.PointerTypeDescriptor, u}); err != nil {
+		b.Fatal(err)
+	}
+	var result uint64
+	value := uint64(1<<52) + 5
+	args := []unsafe.Pointer{unsafe.Pointer(&slot), unsafe.Pointer(&value)}
+	b.ReportAllocs()
+	for b.Loop() {
+		if code, err := native.Call(&cif, addr, unsafe.Pointer(&result), args); err != nil || code != 654 || result != value+1 {
+			b.Fatal(result, code, err)
+		}
+	}
+}
+
+// Several goroutines can have in-flight return values at the same time.
+// The shared prepared signature is immutable. Each call owns its result.
+func TestModeScalarConcurrency(t *testing.T) {
+	f := openModes(t)
+	fn := f.addr(t, "status64")
+	slot, err := native.GetSymbol(nil, "__errno_location")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sig types.CallInterface
+	u := types.UInt64TypeDescriptor
+	if err := native.Prepare(&sig, types.DefaultCall, u, []*types.TypeDescriptor{types.PointerTypeDescriptor, u}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for id := range 8 {
+		wg.Go(func() {
+			<-start
+			var in, out uint64
+			args := []unsafe.Pointer{unsafe.Pointer(&slot), unsafe.Pointer(&in)}
+			for n := range 500 {
+				in = uint64(id+1)<<55 | uint64(n)
+				if code, err := native.Call(&sig, fn, unsafe.Pointer(&out), args); err != nil || code != 654 || out != in+1 {
+					t.Errorf("worker %d call %d got %#x, errno %d, err %v", id, n, out, code, err)
+					return
+				}
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
 }
