@@ -1,42 +1,53 @@
-# The Go Programming Language
+# Trogon Go
 
-Go is an open source programming language that makes it easy to build simple,
-reliable, and efficient software.
+![A green-backed trogon and a blue gopher watch a sailboat cross the harbor at sunset.](trogon/assets/trogon-go.webp)
 
-![Gopher image](https://golang.org/doc/gopher/fiveyears.jpg)
-*Gopher image by [Renee French][rf], licensed under [Creative Commons 4.0 Attribution license][cc4-by].*
+Trogon Go is the [Go 1.27.5](https://github.com/golang/go/tree/go1.27.5) fork
+that builds **Trogon Studio** and **Harbor**. Both use the same compiler and
+runtime. [Trogon Native](trogon/NATIVE.md) lets Go code call native libraries
+such as Vulkan with `CGO_ENABLED=0`.
 
-Our canonical Git repository is located at https://go.googlesource.com/go.
-There is a mirror of the repository at https://github.com/golang/go.
+[Toolchain guide](trogon/README.md) · [Native calls](trogon/NATIVE.md) · [Harbor benchmarks](trogon/HARBOR_BENCHMARK.md) · [ARM64](trogon/ARM64.md)
 
-Unless otherwise noted, the Go source files are distributed under the
-BSD-style license found in the LICENSE file.
+## Build the toolchain
 
-### Download and Install
+Start on the `trogon` branch with a separate [Go installation](https://go.dev/doc/install)
+available on your path. Run these commands from the root of this repository.
 
-#### Binary Distributions
+```sh
+./trogon/build.bash
+./trogon/go version
+./trogon/go env GOROOT CGO_ENABLED
+```
 
-Official binary distributions are available at https://go.dev/dl/.
+The build stays in this checkout. The wrapper should print the path to this
+repository followed by `0`. If you have several Go installations, set
+`GOROOT_BOOTSTRAP` to the one you want to use for the build.
 
-After downloading a binary release, visit https://go.dev/doc/install
-for installation instructions.
+## Build Studio and Harbor
 
-#### Install From Source
+In a Trogon Engine workspace, keep this checkout at `forks/trogon-go`.
+From the workspace root, use the same wrapper for both applications.
 
-If a binary distribution is not available for your combination of
-operating system and architecture, visit
-https://go.dev/doc/install/source
-for source installation instructions.
+```sh
+./forks/trogon-go/trogon/verify-native
+./forks/trogon-go/trogon/dev-build
+```
 
-### Contributing
+The build writes a new package under `output/`. Harbor uses the SDK selected
+by the game. Set `TROGON_LIVE_SDK=1` to test changes in the sibling
+`trogon/` checkout. To compare individual Vulkan calls on Linux, follow
+the [Harbor benchmark guide](trogon/HARBOR_BENCHMARK.md#individual-native-calls).
 
-Go is the work of thousands of contributors. We appreciate your help!
+## Upstream Go
 
-To contribute, please read the contribution guidelines at https://go.dev/doc/contribute.
+The Go project maintains the [canonical repository](https://go.googlesource.com/go)
+and a [GitHub mirror](https://github.com/golang/go). See the official
+[downloads](https://go.dev/dl/), [source installation instructions](https://go.dev/doc/install/source)
+and [contribution guide](https://go.dev/doc/contribute) for upstream Go.
 
-Note that the Go project uses the issue tracker for bug reports and
-proposals only. See https://go.dev/wiki/Questions for a list of
-places to ask questions about the Go language.
-
-[rf]: https://reneefrench.blogspot.com/
-[cc4-by]: https://creativecommons.org/licenses/by/4.0/
+Unless otherwise noted, Go source files are distributed under the
+[BSD-style license](LICENSE). The Go gopher was designed by
+[Renée French](https://reneefrench.blogspot.com/) and is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The banner reimagines the gopher alongside a trogon in a Brazilian harbor.
