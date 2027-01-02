@@ -100,3 +100,38 @@ void record_void(uintptr_t (*cb)(uintptr_t), int *(*error_slot)(void),
     counter = cb(c) + (uint64_t)a + 3*(int64_t)b + 5*(uint64_t)d;
     *error_slot() = 123;
 }
+
+void record_seven(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g) {
+    counter = a+2*b+3*c+4*d+5*e+6*f+7*g;
+}
+
+void record_tail(uintptr_t (*cb)(uintptr_t), int *(*error_slot)(void),
+                 uint32_t a, int32_t b, uint64_t c, uint32_t d,
+                 int32_t offset, const volatile uint64_t *last) {
+    uint64_t result = cb(c);
+    counter = result + (uint64_t)a + 3*(int64_t)b + 5*(uint64_t)d + 7*(int64_t)offset + 11*(*last);
+    *error_slot() = 456;
+}
+
+void record_ten(uint64_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e,
+                const uint64_t *f, uint32_t g, const uint64_t *h, uint32_t i,
+                const uint64_t *j) {
+    counter = a + 2*b + 3*c + 4*d + 5*e + 6*(*f) + 7*g + 8*(*h) + 9*(uint64_t)i + 10*(*j);
+}
+
+void record_tenth_double(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                         uint64_t e, uint64_t f, uint64_t g, uint64_t h,
+                         uint64_t i, double j) {
+    counter = a+b+c+d+e+f+g+h+i + (j == 10.5 ? 21 : 0);
+}
+
+int32_t status32(uintptr_t (*cb)(uintptr_t), int *(*error_slot)(void)) {
+    uintptr_t result = cb(19);
+    *error_slot() = 789;
+    return -(int32_t)result;
+}
+
+uint64_t status64(int *(*error_slot)(void), uint64_t value) {
+    *error_slot() = 654;
+    return value + 1;
+}

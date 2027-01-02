@@ -102,13 +102,16 @@ func transition(fn, arg unsafe.Pointer) int32
 //go:noescape
 func playbackTransition(fn unsafe.Pointer, arg *sequence) int32
 
-// A fixed void call using only integer registers needs no result storage.
+// Keep the capacity in sync with invokeVoid on both architectures.
+const maxVoidWords = 10
+
+// A fixed void call using at most ten integer words needs no result storage.
 // The trampoline reads this entire frame before the foreign call and
 // returns the thread error through the transition's 32-bit result. It must
 // never access the frame after a callback could have moved the Go stack.
 type voidFrame struct {
 	PC   uintptr
-	Args [8]uintptr
+	Args [maxVoidWords]uintptr
 }
 
 //go:linkname voidTransition runtime.cgocall
@@ -143,7 +146,34 @@ func (p *program) callVoid(fn unsafe.Pointer, args []unsafe.Pointer) syscall.Err
 var run = invokeProgram
 var runVoid = (*program).callVoid
 
+// The return register and OS error need separate storage. Keep the
+// pooled frame stable through callbacks and copy the scalar into dst
+// only after returning to Go, when the caller's stack may have moved.
+func (p *program) callWord(fn, dst unsafe.Pointer, args []unsafe.Pointer) syscall.Errno {
+	frame := frames.Get().(*outbound)
+	frame.Reg = registers{}
+	frame.PC, frame.Count, frame.Vectors = uintptr(fn), 0, 0
+	p.packWords(frame.Reg.I[:], args)
+	transition(invokePC, unsafe.Pointer(frame))
+	if dst != nil {
+		if p.result.size == 4 {
+			*(*uint32)(dst) = uint32(frame.Reg.I[0])
+		} else {
+			*(*uintptr)(dst) = frame.Reg.I[0]
+		}
+	}
+	code := syscall.Errno(frame.Error)
+	runtime.KeepAlive(fn)
+	runtime.KeepAlive(args)
+	runtime.KeepAlive(dst)
+	frames.Put(frame)
+	return code
+}
+
 func invokeProgram(p *program, fn, dst unsafe.Pointer, args []unsafe.Pointer) (syscall.Errno, error) {
+	if p.wordResult {
+		return p.callWord(fn, dst, args), nil
+	}
 	frame := frames.Get().(*outbound)
 	frame.Reg = registers{}
 	clear(frame.Stack[:p.stack])

@@ -179,6 +179,10 @@ func TestModeVoidRegisters(t *testing.T) {
 	if _, err := native.Call(&sig, f.addr(t, "record_eight"), nil, args[:]); err != nil || *counter != 204 {
 		t.Fatal(*counter, err)
 	}
+	prepare(u, u, u, u, u, u, u)
+	if _, err := native.Call(&sig, f.addr(t, "record_seven"), nil, args[:7]); err != nil || *counter != 140 {
+		t.Fatal(*counter, err)
+	}
 	prepare()
 	reset := f.addr(t, "reset_counter")
 	if n := testing.AllocsPerRun(100, func() {
@@ -210,5 +214,63 @@ func TestModeVoidRegisters(t *testing.T) {
 	sig.ArgTypes[5] = i
 	if _, err := native.Call(&sig, fn, nil, mixed); err == nil {
 		t.Fatal("accepted modified argument descriptor")
+	}
+
+	// On SysV the signed word and data pointer cross on the native stack.
+	// The C fixture dereferences the pointer after the callback grows the
+	// Go stack and collects garbage, then sets errno on the calling thread.
+	prepare(ptr, ptr, j, i, u, j, i, ptr)
+	offset := int32(-127)
+	last := &words[7]
+	mixed = append(mixed, unsafe.Pointer(&offset), unsafe.Pointer(&last))
+	fn = f.addr(t, "record_tail")
+	want = want - 7*127 + 11*words[7]
+	if code, err := native.Call(&sig, fn, nil, mixed); err != nil || code != 456 || *counter != want {
+		t.Fatalf("got %d, errno %d, err %v, want %d and errno 456", *counter, code, err, want)
+	}
+
+	// Match vkCmdPipelineBarrier's ten argument slots. The last two
+	// cross the native stack boundary even on ARM64.
+	prepare(u, j, j, j, j, ptr, j, ptr, j, ptr)
+	tail := uint32(0x80000009)
+	six, eight, ten := &words[5], &words[7], &c
+	tenArgs := []unsafe.Pointer{args[0], args[1], args[2], args[3], args[4],
+		unsafe.Pointer(&six), args[6], unsafe.Pointer(&eight), unsafe.Pointer(&tail), unsafe.Pointer(&ten)}
+	fn = f.addr(t, "record_ten")
+	want = 204 + 9*uint64(tail) + 10*c
+	if _, err := native.Call(&sig, fn, nil, tenArgs); err != nil || *counter != want {
+		t.Fatal(*counter, want, err)
+	}
+	// Nine integer arguments exhaust the integer registers, but the
+	// tenth argument still goes in the first floating-point register.
+	prepare(u, u, u, u, u, u, u, u, u, types.DoubleTypeDescriptor)
+	ninth, tenth := uint64(9), 10.5
+	fpArgs := append(args[:], unsafe.Pointer(&ninth), unsafe.Pointer(&tenth))
+	fn = f.addr(t, "record_tenth_double")
+	if _, err := native.Call(&sig, fn, nil, fpArgs); err != nil || *counter != 66 {
+		t.Fatal(*counter, err)
+	}
+
+	// A nested callback may move the Go stack. Preserve the error and
+	// write only the declared result width after reentering Go.
+	if err := native.Prepare(&sig, types.DefaultCall, i, []*desc{ptr, ptr}); err != nil {
+		t.Fatal(err)
+	}
+	result := [2]int32{0, 9876}
+	fn = f.addr(t, "status32")
+	if code, err := native.Call(&sig, fn, unsafe.Pointer(&result[0]), mixed[:2]); err != nil || code != 789 || result != [2]int32{-5069, 9876} {
+		t.Fatal(result, code, err)
+	}
+	if err := native.Prepare(&sig, types.DefaultCall, u, []*desc{ptr, u}); err != nil {
+		t.Fatal(err)
+	}
+	var wide uint64
+	fn = f.addr(t, "status64")
+	in := []unsafe.Pointer{unsafe.Pointer(&slot), unsafe.Pointer(&c)}
+	if code, err := native.Call(&sig, fn, unsafe.Pointer(&wide), in); err != nil || code != 654 || wide != c+1 {
+		t.Fatal(wide, code, err)
+	}
+	if code, err := native.Call(&sig, fn, nil, in); err != nil || code != 654 {
+		t.Fatal(code, err)
 	}
 }

@@ -133,11 +133,24 @@ next:
 	RET
 
 // Consume the stack frame before entering the target. FIRST is loaded last.
-// Reserve the Windows home area and align SP on both ABIs.
-TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
-	ADJSP	$(HOME+8)
-	MOVQ	voidFrame_PC(FIRST), R11
+// The fixed frame always has ten initialized words. Copy the last four
+// (six on Win64) into the outgoing stack, beyond the Windows home area.
+// Any unused trailing slots are ignored by the fixed-signature callee.
 #ifdef GOOS_windows
+#define VOID_AREA 88
+#else
+#define VOID_AREA 40
+#endif
+TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
+	ADJSP	$VOID_AREA
+	MOVQ	voidFrame_PC(FIRST), R11
+	MOVOU	voidFrame_Args+48(FIRST), X0
+	MOVOU	voidFrame_Args+64(FIRST), X2
+#ifdef GOOS_windows
+	MOVOU	voidFrame_Args+32(CX), X1
+	MOVOU	X1, 32(SP)
+	MOVOU	X0, 48(SP)
+	MOVOU	X2, 64(SP)
 	MOVQ	voidFrame_Args+8(CX), DX
 	MOVQ	voidFrame_Args+16(CX), R8
 	MOVQ	voidFrame_Args+24(CX), R9
@@ -148,6 +161,8 @@ TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
 	MOVQ	0x30(GS), AX
 	MOVL	0x68(AX), AX
 #else
+	MOVOU	X0, 0(SP)
+	MOVOU	X2, 16(SP)
 	MOVQ	voidFrame_Args+8(DI), SI
 	MOVQ	voidFrame_Args+16(DI), DX
 	MOVQ	voidFrame_Args+24(DI), CX
@@ -158,5 +173,5 @@ TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
 	CALL	tn_errno(SB)
 	MOVL	(AX), AX
 #endif
-	ADJSP	$-(HOME+8)
+	ADJSP	$-VOID_AREA
 	RET

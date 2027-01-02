@@ -93,11 +93,14 @@ dispatch:
 	ADD	$96, RSP
 	RET
 
-// R0 holds a movable stack address only until the last argument load.
+// Save the frame record above two outgoing words. The adapter
+// consumes every argument before a callback can move the Go stack.
 TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
-	SUB	$16, RSP
-	STP	(R29, R30), 0(RSP)
+	SUB	$32, RSP
+	STP	(R29, R30), 16(RSP)
 	MOVD	voidFrame_PC(R0), R16
+	LDP	voidFrame_Args+64(R0), (R9, R10)
+	STP	(R9, R10), 0(RSP)
 	LDP	voidFrame_Args+16(R0), (R2, R3)
 	LDP	voidFrame_Args+32(R0), (R4, R5)
 	LDP	voidFrame_Args+48(R0), (R6, R7)
@@ -111,6 +114,6 @@ TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
 	CALL	tn_errno(SB)
 	MOVWU	(R0), R0
 #endif
-	LDP	0(RSP), (R29, R30)
-	ADD	$16, RSP
+	LDP	16(RSP), (R29, R30)
+	ADD	$32, RSP
 	RET

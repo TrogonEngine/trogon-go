@@ -36,3 +36,24 @@ func TestVoidLastError(t *testing.T) {
 		}
 	}
 }
+
+func TestVoidStackWords(t *testing.T) {
+	var got [10]uintptr
+	cb := native.NewCallback(func(a, b, c, d, e, f, g, h, i, j uintptr) {
+		got = [10]uintptr{a, b, c, d, e, f, g, h, i, j}
+	})
+	fn := *(*unsafe.Pointer)(unsafe.Pointer(&cb))
+	var sig types.CallInterface
+	u := types.UInt64TypeDescriptor
+	if err := native.Prepare(&sig, types.DefaultCall, types.VoidTypeDescriptor, []*types.TypeDescriptor{u, u, u, u, u, u, u, u, u, u}); err != nil {
+		t.Fatal(err)
+	}
+	want := [10]uintptr{1, 2, 3, 4, 1<<38 + 5, 6, 1<<47 + 7, 8, 9, 1<<54 + 10}
+	var args [10]unsafe.Pointer
+	for i := range want {
+		args[i] = unsafe.Pointer(&want[i])
+	}
+	if _, err := native.Call(&sig, fn, nil, args[:]); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+}
