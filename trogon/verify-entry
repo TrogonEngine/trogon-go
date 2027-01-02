@@ -45,8 +45,9 @@ for tags in trogonnative,trogonimmediate trogonnative,trogonimmediate,trogonscal
     "$go" -C "$src" test -c -tags="$tags" \
         -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/void.test" runtime/native
     TROGON_MODES_LIBRARY="$tmp/modes.so" timeout 60s "${runner[@]}" "$tmp/void.test" \
-        -test.v -test.timeout=50s -test.run='^TestMode(VoidRegisters|WordCalls|ScalarConcurrency)$' | tee "$tmp/void.log"
+        -test.v -test.timeout=50s -test.run='^TestMode(VoidRegisters|WordCalls|ScalarConcurrency|FrameAllocations)$' | tee "$tmp/void.log"
     grep -q '^--- PASS: TestModeVoidRegisters ' "$tmp/void.log"
     grep -q '^--- PASS: TestModeWordCalls ' "$tmp/void.log"
     grep -q '^--- PASS: TestModeScalarConcurrency ' "$tmp/void.log"
+    grep -q '^--- PASS: TestModeFrameAllocations ' "$tmp/void.log"
 done
