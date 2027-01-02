@@ -193,11 +193,21 @@ type sequence struct {
 	N     int
 }
 
+// Lazily resolve the trampoline so individual calls never retain it.
+// Under strict pointer checks codePointer's temporary escapes. Resolve
+// the address once, outside the steady-state transition.
+var (
+	playbackOnce sync.Once
+	playbackPC   unsafe.Pointer
+)
+
 func replay(first *BatchCall, n int) {
+	playbackOnce.Do(func() {
+		playbackPC = codePointer(abi.FuncPCABI0(playback))
+	})
 	seq := sequence{first, n}
 	// playback consumes both fields before executing the first command.
-	// Resolve here so binaries without replay can discard its trampoline.
-	playbackTransition(codePointer(abi.FuncPCABI0(playback)), &seq)
+	playbackTransition(playbackPC, &seq)
 }
 
 // ClosureFunc sees one pointer to storage per argument. The result pointer
