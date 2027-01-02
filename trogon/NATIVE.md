@@ -126,9 +126,20 @@ Linux glibc amd64 and arm64 support the following opt-in builds. The mobile and 
 | --- | --- | --- |
 | 0 or unset | None | Prepared calls and existing held passes |
 | 1 | `trogonnative` | Specialized immediate calls, held passes still eligible for replay |
-| 2 | `trogonnative,trogonimmediate` | Immediate calls with core's separate transit path for resource barriers |
+| single | `trogonnative,trogonimmediate` | Individual render and compute calls using prepared signatures and dedicated draws |
+| 2 | `trogonnative,trogonimmediate,trogonwords` | Immediate calls with generated argument frames and core's separate transit path for resource barriers |
 
-The launchers `dev-build`, `harbor` and `bench-harbor build` apply these flags. With the Go wrapper alone, pass the tags explicitly. Mode 2 changes render pass planning. It can cost more when replay was profitable. It leaves compute passes alone. Both tagged configurations keep the full scheduler and callback transition on ordinary Vulkan calls.
+The launchers `dev-build`, `harbor` and `bench-harbor build` apply these flags. With the Go wrapper alone, pass the tags explicitly. Modes `single` and `2` change render pass planning. They can cost more when replay was profitable. Both issue compute commands individually, including storage barriers. All tagged configurations keep the full scheduler and callback transition on ordinary Vulkan calls.
+
+### Generated Vulkan calls
+
+With a matching GPU checkout, `trogonwords` specializes 42 fixed signatures in the generated Vulkan bindings. The generator writes the arguments directly into a [RegisterCall](../src/runtime/native/scope_linux.go) for up to six words, an [EightCall](../src/runtime/native/eight_linux.go) for seven to eight and a [VoidCall](../src/runtime/native/words_linux.go) for nine to ten. Each command still crosses the runtime individually on the calling thread. No driver code runs on the goroutine stack. Typed pointer arguments keep their existing heap escape and lifetime guards. Never use these unchecked frames for floating-point arguments, variadic calls or unknown signatures.
+
+The generator checks the complete argument shape against the Vulkan registry. Signatures returning VkResult keep the signed status and missing-entry handling. Queue submission, command buffer setup and synchronization use the same scheduler-aware transition as immediate draws. The runtime entry's internal name is `runtime.cgocall`. It switches to the system stack without a cgo-generated adapter or a dependency on `runtime/cgo`.
+
+To isolate the change, compare the same immediate build with and without `trogonwords`. The default build and mode 1 keep their previous dispatch. Use [bench-native](HARBOR_BENCHMARK.md#individual-native-calls) to compare the two builds on the same workload. The optional [scalar result adapter](SCALAR.md) is a separate experiment.
+
+On Linux amd64 with an RTX 3070 Ti, median CPU time fell by 6.0–35.6% across eight individual commands. Each variant had 20 samples of 300,000 calls per operation. The generated `Commands.CmdDraw` went from 88.59 to 72.51 ns. The separate specialized `CmdList.Draw` path was outside this comparison. The reset, begin and end sequence on an empty command buffer went from 1,157.5 to 987.95 ns per cycle, using 12 samples of 20,000 cycles and three individual calls per cycle. These driver measurements do not predict FPS.
 
 ### Single calls
 
