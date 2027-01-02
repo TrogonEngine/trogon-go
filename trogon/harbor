@@ -92,6 +92,7 @@ fi
 if [[ ${TROGON_LOCKED:-0} == 1 || ${TROGON_LOCKED:-0} == 2 ]]; then
     opts+=(-exec "'$here/run-locked'")
 fi
-exec "$here/go" -C "$root/harbor" run -buildvcs=false "${opts[@]}" . \
+prepare_harbor_imports
+"$here/go" -C "$root/harbor" run -buildvcs=false "${harbor_args[@]}" "${opts[@]}" . \
     -stage "$here/harbor.stage.json" -view delivery -autowalk \
     -hour 13.7 -dry -vsync=false -width 1920 -aa taa -fps 72 -adaptive=false "$@"

@@ -76,6 +76,7 @@ if [[ ${TROGON_INDICES:-0} == 1 ]]; then
     tags+=,trogonindices
 fi
 source "$here/harbor-workspace"
+if [[ $selection == all || $selection == harbor ]]; then prepare_harbor_imports; fi
 case ${TROGON_ORDER:-0} in
     0) ;;
     1)
@@ -158,7 +159,7 @@ if [[ ( $selection == all || $selection == harbor ) && $harbor_work != "$here/ha
     fi
     GOWORK="$harbor_work" "$here/go" -C "$root/harbor" build "${opts[@]}" -o "$out/" .
 else
-    GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" -o "$out/" "${packages[@]}"
+    GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" "${harbor_args[@]}" -o "$out/" "${packages[@]}"
 fi
 if [[ $selection == all || $selection == harbor ]]; then
     mkdir -p "$out/assets"

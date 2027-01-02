@@ -8,12 +8,12 @@ From the multi-repository workspace root, run the updated game in your desktop s
 
 ```sh
 report=$(mktemp -d "$PWD/output/harbor/desktop.XXXXXXXX")
-./forks/trogon-go/trogon/harbor \
+TROGON_LIVE_SDK=1 ./forks/trogon-go/trogon/harbor \
     -gpu-culling shadows -sea-seed 0 -swapchain-pacing=true -gc-window 0s \
     -duration 10s -walk-report "$report/frames.json"
 ```
 
-The launcher and benchmarks use the game's workspace when available. Set `TROGON_LIVE_SDK=1` only when Harbor's imports match the sibling SDK layout. Set `TROGON_LOCKED=1` separately to measure direct handoffs between goroutines bound to OS threads. Use `-gpu-culling both` to include adaptive camera culling. The default benchmark uses shadow culling and the ordinary scheduler.
+The launcher uses the game's workspace by default. Set `TROGON_LIVE_SDK=1` to use the sibling SDK. The benchmark selects that SDK by default because the original game export lacks the depth counters needed for scoring. With the reorganized SDK, a temporary Go build overlay adjusts only the game's SDK import paths. It leaves the game and its pinned workspace unchanged. Set `TROGON_LOCKED=1` separately to measure direct handoffs between goroutines bound to OS threads. Use `-gpu-culling both` to include adaptive camera culling. The default benchmark uses shadow culling and the ordinary scheduler.
 
 ## Compare frozen packages
 

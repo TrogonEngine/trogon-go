@@ -27,6 +27,7 @@ fi
     fail 'Usage: bench-harbor build NEW_DIR | run PACKAGE NAME [20|0] [shadows|off|camera|both]'
 [[ $(git -C "$here/.." branch --show-current) == trogon ]] || fail 'Expected the shared trogon branch.'
 [[ $(sha256sum "$stage" | cut -d' ' -f1) == "$expected" ]] || fail 'Unexpected delivery stage.'
+TROGON_LIVE_SDK=${TROGON_LIVE_SDK:-1}
 source "$here/harbor-workspace"
 export GOWORK="$harbor_work" GOEXPERIMENT=simd GOFLAGS=
 tools=$("$go" env GOTOOLDIR)
@@ -43,6 +44,9 @@ sources() {
                 xargs -0 -r sha256sum --
         )
     done
+    if ((${#harbor_args[@]})); then
+        (cd "$harbor_tmp" && sha256sum ./*.go)
+    fi
     if [[ $sdk != "$root/trogon" ]]; then
         # Game SDK exports can lack Git metadata. Fingerprint the actual files.
         echo "$sdk"
@@ -125,9 +129,10 @@ if [[ $1 == build ]]; then
         "-gcflags=github.com/trogonengine/trogon/render=-d=trogonappend=$mode$affine$cap"
         "-gcflags=github.com/trogonengine/trogon/graphics/render=-d=trogonappend=$mode$affine$cap")
     printf '%s\n' "${flags[@]}" >"$package/flags.txt"
+    prepare_harbor_imports
     # Inspect the selected packages with the same tags as the timed binary.
     # A workspace replacement alone does not make audio a dependency.
-    "$go" -C "$root/harbor" list "${flags[@]}" -deps \
+    "$go" -C "$root/harbor" list "${flags[@]}" "${harbor_args[@]}" -deps \
         -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}' . |
         LC_ALL=C sort -u | sed '/^$/d' >"$package/modules.txt"
     source_dirs=(harbor forks/trogon-go)
@@ -150,7 +155,7 @@ if [[ $1 == build ]]; then
         source_dirs+=("$dir")
     done
     if [[ $tags == *trogonimmediate* ]]; then
-        files=$("$go" -C "$root/harbor" list "${flags[@]}" -f '{{range .GoFiles}}{{println .}}{{end}}' \
+        files=$("$go" -C "$root/harbor" list "${flags[@]}" "${harbor_args[@]}" -f '{{range .GoFiles}}{{println .}}{{end}}' \
             github.com/trogonengine/gpu/internal/hal/vulkan/vk)
         grep -Fxq single_linux.go <<<"$files" || fail 'GPU checkout lacks individual calls.'
         if [[ $tags == *trogonwords* ]]; then
@@ -158,7 +163,7 @@ if [[ $1 == build ]]; then
         fi
     fi
     sources >"$package/sources.txt"
-    "$go" -C "$root/harbor" build "${flags[@]}" -o "$package/harbor" .
+    "$go" -C "$root/harbor" build "${flags[@]}" "${harbor_args[@]}" -o "$package/harbor" .
     "$package/harbor" -stage "$package/harbor.stage.json" -check-stage
     "$go" version -m "$package/harbor" >"$package/build.txt"
     "$here/package-native" "$package" "$package/harbor"
