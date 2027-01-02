@@ -5,15 +5,15 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 selection=${TROGON_TARGET:-all}
 # Resolve the live SDK separately from Harbor's selected module.
-authoring=.
+tool_root=.
 meshshader="$root/trogon/render/meshshader"
 video="$root/trogon/render/video"
-if [[ -d "$root/trogon/authoring/editor" ]]; then
-    authoring=./authoring
+if [[ -d "$root/trogon/tools/editor" ]]; then
+    tool_root=./tools
     meshshader="$root/trogon/graphics/render/pipeline/meshshader"
     video="$root/trogon/graphics/render/media/video"
 fi
-packages=("$authoring/editor/cmd/studio" "$authoring/agents/cmd/mcp-bridge" github.com/trogonengine/harbor)
+packages=("$tool_root/editor/cmd/studio" "$tool_root/agents/cmd/mcp-bridge" github.com/trogonengine/harbor)
 case $selection in
     all) ;;
     studio) packages=("${packages[0]}") ;;
