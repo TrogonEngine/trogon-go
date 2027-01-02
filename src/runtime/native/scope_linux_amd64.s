@@ -8,11 +8,11 @@
 #include "textflag.h"
 
 TEXT ·scopeEntry(SB), NOSPLIT|NOFRAME, $0-0
-    MOVQ scopeFrame_entry(DI), AX
-    MOVQ scopeFrame_args+8(DI), SI
-    MOVQ scopeFrame_args+16(DI), DX
-    MOVQ scopeFrame_args+24(DI), CX
-    MOVQ scopeFrame_args+32(DI), R8
-    MOVQ scopeFrame_args+40(DI), R9
-    MOVQ scopeFrame_args(DI), DI
+    MOVQ RegisterCall_Entry(DI), AX
+    MOVQ RegisterCall_Args+8(DI), SI
+    MOVQ RegisterCall_Args+16(DI), DX
+    MOVQ RegisterCall_Args+24(DI), CX
+    MOVQ RegisterCall_Args+32(DI), R8
+    MOVQ RegisterCall_Args+40(DI), R9
+    MOVQ RegisterCall_Args(DI), DI
     JMP AX

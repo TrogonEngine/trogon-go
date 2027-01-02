@@ -229,6 +229,20 @@ func TestModeVoidRegisters(t *testing.T) {
 		t.Fatalf("got %d, errno %d, err %v, want %d and errno 456", *counter, code, err, want)
 	}
 
+	// The fixed eight-word adapter must preserve both trailing values
+	// across callback stack growth on SysV and AAPCS64.
+	var pinned runtime.Pinner
+	pinned.Pin(last)
+	defer pinned.Unpin()
+	*counter = 0
+	fixed := native.EightCall{Entry: fn, Args: [8]uintptr{
+		cb, uintptr(slot), uintptr(a), uintptr(b), uintptr(c), uintptr(d),
+		uintptr(offset), uintptr(unsafe.Pointer(last)),
+	}}
+	if !fixed.Invoke() || *counter != want {
+		t.Fatalf("eight-word callback got %d, want %d", *counter, want)
+	}
+
 	// Match vkCmdPipelineBarrier's ten argument slots. The last two
 	// cross the native stack boundary even on ARM64.
 	prepare(u, j, j, j, j, ptr, j, ptr, j, ptr)

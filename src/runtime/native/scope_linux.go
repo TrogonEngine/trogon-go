@@ -11,9 +11,13 @@ import (
 	"unsafe"
 )
 
-type scopeFrame struct {
-	entry unsafe.Pointer
-	args  [6]uintptr
+// RegisterCall is an unchecked frame for generated bindings to fixed
+// functions taking up to six integer or pointer words. The target must
+// return an int32 or void. Follow the same lifetime and ABI rules as
+// VoidCall. Callers requiring errno must use Call.
+type RegisterCall struct {
+	Entry unsafe.Pointer
+	Args  [6]uintptr
 }
 
 func scopeEntry()
@@ -22,7 +26,7 @@ var scopePC = codePointer(abi.FuncPCABI0(scopeEntry))
 
 //go:linkname scopeTransition runtime.cgocall
 //go:noescape
-func scopeTransition(fn unsafe.Pointer, arg *scopeFrame) int32
+func scopeTransition(fn unsafe.Pointer, arg *RegisterCall) int32
 
 // RunScope executes an application-supplied native routine synchronously on
 // the calling thread's system stack. Its ABI is int32_t(uintptr_t x 6).
@@ -34,13 +38,18 @@ func scopeTransition(fn unsafe.Pointer, arg *scopeFrame) int32
 // A non-nil error means execution never began. Zero is a valid status.
 // This is not an entry for Go closures. Use NewCallback for Go reentry.
 func RunScope(entry unsafe.Pointer, args [6]uintptr) (int32, error) {
-	if entry == nil {
+	frame := RegisterCall{entry, args}
+	return frame.Invoke()
+}
+
+// Invoke returns the status for an int32 function. Ignore the status for
+// void functions. A non-nil error means the call did not begin.
+func (c *RegisterCall) Invoke() (int32, error) {
+	if c.Entry == nil {
 		return 0, ErrNativeContract
 	}
-	frame := scopeFrame{entry, args}
-	// The assembly reads the frame before jumping. A callback may move
-	// this goroutine's stack without invalidating any native registers.
-	return scopeTransition(scopePC, &frame), nil
+	// The assembly reads all inputs before a callback can move the stack.
+	return scopeTransition(scopePC, c), nil
 }
 
 // Scope owns a binding, not a loader reference. Each Run holds the
