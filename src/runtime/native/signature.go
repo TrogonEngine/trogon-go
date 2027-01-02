@@ -355,11 +355,15 @@ func compile(dst *types.CallInterface, cc types.CallingConvention, fixed int, ou
 		if cur.stack > stackCapacity {
 			return ErrTooManyArguments
 		}
+		// Reject non-word tails before computing offsets. An unchecked
+		// integer index can alias the first floating-point register.
+		// Apple ARM64 packs stack arguments at their natural alignment.
+		if i >= wordRegisters() && (!fixedVoid || arm && apple || s.integer == 0 || t.Kind == types.StructType) {
+			p.wordsOnly = false
+		}
 		if p.wordsOnly {
-			// Only admit consecutive native word slots. Apple ARM64
-			// packs stack arguments at their natural alignment instead.
 			want := uintptr(i) * 8
-			if fixedVoid && i >= wordRegisters() && !(arm && apple) && s.integer != 0 && t.Kind != types.StructType {
+			if i >= wordRegisters() {
 				want = spillBase + uintptr(i-wordRegisters())*8
 			}
 			if v.indirect || len(v.parts) != 1 || v.parts[0].location != want || v.size != 4 && v.size != 8 {

@@ -241,6 +241,15 @@ func TestModeVoidRegisters(t *testing.T) {
 	if _, err := native.Call(&sig, fn, nil, tenArgs); err != nil || *counter != want {
 		t.Fatal(*counter, want, err)
 	}
+	// Nine integer arguments exhaust the integer registers, but the
+	// tenth argument still goes in the first floating-point register.
+	prepare(u, u, u, u, u, u, u, u, u, types.DoubleTypeDescriptor)
+	ninth, tenth := uint64(9), 10.5
+	fpArgs := append(args[:], unsafe.Pointer(&ninth), unsafe.Pointer(&tenth))
+	fn = f.addr(t, "record_tenth_double")
+	if _, err := native.Call(&sig, fn, nil, fpArgs); err != nil || *counter != 66 {
+		t.Fatal(*counter, err)
+	}
 
 	// A nested callback may move the Go stack. Preserve the error and
 	// write only the declared result width after reentering Go.

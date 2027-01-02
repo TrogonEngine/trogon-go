@@ -119,6 +119,12 @@ void record_ten(uint64_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e,
     counter = a + 2*b + 3*c + 4*d + 5*e + 6*(*f) + 7*g + 8*(*h) + 9*(uint64_t)i + 10*(*j);
 }
 
+void record_tenth_double(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                         uint64_t e, uint64_t f, uint64_t g, uint64_t h,
+                         uint64_t i, double j) {
+    counter = a+b+c+d+e+f+g+h+i + (j == 10.5 ? 21 : 0);
+}
+
 int32_t status32(uintptr_t (*cb)(uintptr_t), int *(*error_slot)(void)) {
     uintptr_t result = cb(19);
     *error_slot() = 789;

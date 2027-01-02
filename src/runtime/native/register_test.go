@@ -54,6 +54,10 @@ func TestVoidRegisterPlan(t *testing.T) {
 		{"ten", v, 0, words[:10], !(arm && apple)},
 		{"eleven", v, 0, words, false},
 		{"float-tail", v, 0, append(words[:7:7], types.DoubleTypeDescriptor), false},
+		// The tenth word's naive offset equals fpBase. Never send a
+		// floating-point register argument to the integer stack adapter.
+		{"tenth-double", v, 0, append(words[:9:9], types.DoubleTypeDescriptor), false},
+		{"tenth-float", v, 0, append(words[:9:9], types.FloatTypeDescriptor), false},
 		{"narrow-tail", v, 0, append(words[:7:7], types.UInt16TypeDescriptor), false},
 		{"variadic-tail", v, 6, words[:8], false},
 		{"result-eight", u, 0, words[:8], false},
