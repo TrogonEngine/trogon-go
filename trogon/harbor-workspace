@@ -5,3 +5,18 @@ case ${TROGON_LIVE_SDK:-0} in
     1) ;;
     *) echo 'TROGON_LIVE_SDK must be 0 or 1.' >&2; exit 2 ;;
 esac
+
+# The pinned game still imports the earlier SDK paths. Only live builds
+# against the reorganized SDK need a temporary Go import overlay.
+harbor_args=()
+prepare_harbor_imports() {
+    if [[ $harbor_work != "$here/harbor.work" || ! -d "$root/trogon/foundation/core" ]]; then
+        return
+    fi
+    harbor_tmp=$(mktemp -d "${TMPDIR:-/tmp}/harbor-imports.XXXXXXXX")
+    trap 'rm -rf -- "$harbor_tmp"' EXIT
+    GOWORK=off "$here/go" run "$here/harborimports/main.go" "$root/harbor" "$harbor_tmp"
+    if [[ -s $harbor_tmp/overlay.json ]]; then
+        harbor_args=("-overlay=$harbor_tmp/overlay.json")
+    fi
+}

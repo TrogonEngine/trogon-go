@@ -19,6 +19,8 @@ case ${TROGON_AFFINE:-0} in
     1|2)
         flags=${GOFLAGS:-$("$GOROOT/bin/go" env GOFLAGS)}
         render="-gcflags=github.com/trogonengine/trogon/render=-d=trogonaffine=$TROGON_AFFINE"
+        # The live engine and the pinned game can use different SDK layouts.
+        render+=" ${render/trogon\/render/trogon/graphics/render}"
         if [[ " $flags " != *" $render "* ]]; then
             export GOFLAGS="$render${flags:+ $flags}"
         fi ;;

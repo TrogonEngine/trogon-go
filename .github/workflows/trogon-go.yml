@@ -47,11 +47,12 @@ jobs:
           ./trogon/verify-entry "${{ matrix.arch }}"
       - name: Check Harbor measurement tools
         run: |
-          for script in bench-native bench-harbor dev-build harbor verify-arm64 verify-modes verify-native; do
+          for script in bench-native bench-harbor dev-build harbor harbor-workspace verify-arm64 verify-modes verify-native; do
             bash -n "trogon/$script"
           done
           GOWORK=off ./trogon/go test -count=1 ./trogon/walkscore/*.go
           GOWORK=off ./trogon/go test -count=1 ./trogon/walkcompare/*.go
+          GOWORK=off ./trogon/go test -count=1 ./trogon/harborimports/*.go
       - name: Test generated SSA, vectorization and profile-guided inlining
         run: |
           ./trogon/go -C src test -count=1 -run '^TestGeneratedFilesUpToDate$' cmd/compile/internal/ssa

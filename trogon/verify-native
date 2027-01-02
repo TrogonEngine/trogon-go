@@ -6,7 +6,11 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 cd "$here/../../.."
 unset GOWORK
 studio=./editor/cmd/studio
-if [[ -d trogon/authoring/editor ]]; then studio=./authoring/editor/cmd/studio; fi
+steam=./steam/...
+if [[ -d trogon/tools/editor ]]; then
+    studio=./tools/editor/cmd/studio
+    steam=./network/steam/...
+fi
 export CC=/no/cc CGO_ENABLED=0 GOFLAGS=''
 # Package selection and module selection are separate. Old dependencies
 # can still request a provider that no selected source imports.
@@ -61,9 +65,9 @@ for GOOS in linux windows darwin; do
             done
         fi
         if [[ $GOARCH == amd64 && $GOOS != darwin ]]; then
-            audit trogon native ./steam/...
+            audit trogon native "$steam"
         else
-            audit trogon static ./steam/...
+            audit trogon static "$steam"
         fi
         audit harbor native .
         audit harbor/studio native .

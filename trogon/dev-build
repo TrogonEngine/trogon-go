@@ -5,15 +5,15 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 selection=${TROGON_TARGET:-all}
 # Resolve the live SDK separately from Harbor's selected module.
-authoring=.
+tool_root=.
 meshshader="$root/trogon/render/meshshader"
 video="$root/trogon/render/video"
-if [[ -d "$root/trogon/authoring/editor" ]]; then
-    authoring=./authoring
+if [[ -d "$root/trogon/tools/editor" ]]; then
+    tool_root=./tools
     meshshader="$root/trogon/graphics/render/pipeline/meshshader"
     video="$root/trogon/graphics/render/media/video"
 fi
-packages=("$authoring/editor/cmd/studio" "$authoring/agents/cmd/mcp-bridge" github.com/trogonengine/harbor)
+packages=("$tool_root/editor/cmd/studio" "$tool_root/agents/cmd/mcp-bridge" github.com/trogonengine/harbor)
 case $selection in
     all) ;;
     studio) packages=("${packages[0]}") ;;
@@ -76,6 +76,7 @@ if [[ ${TROGON_INDICES:-0} == 1 ]]; then
     tags+=,trogonindices
 fi
 source "$here/harbor-workspace"
+if [[ $selection == all || $selection == harbor ]]; then prepare_harbor_imports; fi
 case ${TROGON_ORDER:-0} in
     0) ;;
     1)
@@ -158,7 +159,7 @@ if [[ ( $selection == all || $selection == harbor ) && $harbor_work != "$here/ha
     fi
     GOWORK="$harbor_work" "$here/go" -C "$root/harbor" build "${opts[@]}" -o "$out/" .
 else
-    GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" -o "$out/" "${packages[@]}"
+    GOWORK="$here/dev.work" "$here/go" -C "$root/trogon" build "${opts[@]}" "${harbor_args[@]}" -o "$out/" "${packages[@]}"
 fi
 if [[ $selection == all || $selection == harbor ]]; then
     mkdir -p "$out/assets"

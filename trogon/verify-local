@@ -13,7 +13,8 @@ if ! go -C "$expected/src" tool compile -d help | grep 'trogonaffine ' >/dev/nul
     exit 1
 fi
 render="-gcflags=github.com/trogonengine/trogon/render=-d=trogonaffine=1"
-if [[ $(GOFLAGS=-trimpath TROGON_AFFINE=1 go -C "$expected/src" env GOFLAGS) != "$render -trimpath" ]]; then
+graphics="-gcflags=github.com/trogonengine/trogon/graphics/render=-d=trogonaffine=1"
+if [[ $(GOFLAGS=-trimpath TROGON_AFFINE=1 go -C "$expected/src" env GOFLAGS) != "$render $graphics -trimpath" ]]; then
     echo 'The selected go command did not apply the renderer option and preserve GOFLAGS.' >&2
     exit 1
 fi
@@ -28,6 +29,12 @@ for os in android ios linux; do
     done
 done
 printf 'Compiler: %s/compile (trogonaffine available)\n' "$(go -C "$expected/src" env GOTOOLDIR)"
+studio=./editor/cmd/studio
+drivers=mixer/drivers
+if [[ -d trogon/tools/editor ]]; then
+    studio=./tools/editor/cmd/studio
+    drivers=audio/drivers
+fi
 check() {
     local repo=$1 pkg=$2 got deps name
     shift 2
@@ -39,7 +46,8 @@ check() {
     fi
     printf '%-18s %s' "$repo" "$(go -C "$repo" env GOVERSION)"
     [[ "$pkg" != - ]] || { echo; return; }
-    deps=$(go -C "$repo" list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}' "$pkg" | sort -u)
+    deps=$(go -C "$repo" list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}
+{{.ImportPath}} {{.Dir}}{{end}}' "$pkg" | sort -u)
     case "$repo" in
         trogon|harbor|harbor/studio|forks/gpu|forks/audio|forks/platform|gogpu|ui|canopy-flight|waterworks|village)
             if grep -Eq '^github.com/(go-webgpu|trogonengine)/goffi[ /]' <<<"$deps"; then
@@ -47,7 +55,24 @@ check() {
                 return 1
             fi ;;
     esac
+    if [[ $repo == trogon ]]; then
+        # The live SDK owns its drivers. Pinned games may still use forks/audio.
+        if ! grep -Fxq "github.com/trogonengine/trogon/$drivers $root/trogon/$drivers" <<<"$deps" ||
+            grep -q '^github.com/trogonengine/audio ' <<<"$deps"; then
+            echo " expected local SDK $drivers without the standalone audio module" >&2
+            return 1
+        fi
+        printf '  %s' "$drivers"
+    fi
     for name in "$@"; do
+        if [[ $name == audio ]] && grep -Eq '^github.com/trogonengine/trogon/(audio|mixer)/drivers ' <<<"$deps"; then
+            if grep -q '^github.com/trogonengine/audio ' <<<"$deps"; then
+                echo " SDK drivers and standalone audio both linked" >&2
+                return 1
+            fi
+            printf '  SDK audio'
+            continue
+        fi
         if ! grep -Fxq "github.com/trogonengine/$name $root/forks/$name" <<<"$deps"; then
             echo " missing local $name" >&2
             return 1
@@ -56,7 +81,7 @@ check() {
     done
     echo
 }
-check trogon ./editor/cmd/studio gpu audio platform
+check trogon "$studio" gpu platform
 check harbor . gpu platform
 check harbor/studio . gpu audio platform
 check ui ./... gpu platform
