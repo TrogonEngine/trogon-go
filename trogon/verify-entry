@@ -44,5 +44,6 @@ timeout 60s "${runner[@]}" "$tmp/entry" "$tmp/probe.so"
 "$go" -C "$src" test -c -tags=trogonnative,trogonimmediate \
     -gcflags=runtime/native=-d=checkptr=2 -o "$tmp/void.test" runtime/native
 TROGON_MODES_LIBRARY="$tmp/modes.so" timeout 60s "${runner[@]}" "$tmp/void.test" \
-    -test.v -test.timeout=50s -test.run='^TestModeVoidRegisters$' | tee "$tmp/void.log"
+    -test.v -test.timeout=50s -test.run='^TestMode(VoidRegisters|WordCalls)$' | tee "$tmp/void.log"
 grep -q '^--- PASS: TestModeVoidRegisters ' "$tmp/void.log"
+grep -q '^--- PASS: TestModeWordCalls ' "$tmp/void.log"
