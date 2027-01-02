@@ -131,3 +131,32 @@ next:
 	POPQ	R13
 	POPQ	R12
 	RET
+
+// Consume the stack frame before entering the target. FIRST is loaded last.
+// Reserve the Windows home area and align SP on both ABIs.
+TEXT ·invokeVoid(SB),NOSPLIT|NOFRAME,$0-0
+	ADJSP	$(HOME+8)
+	MOVQ	voidFrame_PC(FIRST), R11
+#ifdef GOOS_windows
+	MOVQ	voidFrame_Args+8(CX), DX
+	MOVQ	voidFrame_Args+16(CX), R8
+	MOVQ	voidFrame_Args+24(CX), R9
+	MOVQ	voidFrame_Args(CX), CX
+	MOVQ	0x30(GS), R10
+	MOVL	$0, 0x68(R10)
+	CALL	R11
+	MOVQ	0x30(GS), AX
+	MOVL	0x68(AX), AX
+#else
+	MOVQ	voidFrame_Args+8(DI), SI
+	MOVQ	voidFrame_Args+16(DI), DX
+	MOVQ	voidFrame_Args+24(DI), CX
+	MOVQ	voidFrame_Args+32(DI), R8
+	MOVQ	voidFrame_Args+40(DI), R9
+	MOVQ	voidFrame_Args(DI), DI
+	CALL	R11
+	CALL	tn_errno(SB)
+	MOVL	(AX), AX
+#endif
+	ADJSP	$-(HOME+8)
+	RET

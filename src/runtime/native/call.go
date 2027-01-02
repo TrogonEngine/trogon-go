@@ -39,14 +39,20 @@ func Call(sig *types.CallInterface, fn, dst unsafe.Pointer, args []unsafe.Pointe
 	if sig == nil || fn == nil || len(args) != len(sig.ArgTypes) || sig.ArgCount != len(args) || uint(sig.FixedArgCount) > uint(len(args)) {
 		return 0, errors.New("native: invalid call target or argument count")
 	}
-	for i, p := range args {
-		if p == nil || sig.ArgTypes[i] == nil {
+	p, ok := sig.Program.(*program)
+	if !ok || !p.matchesHeader(sig) {
+		return 0, errors.New("native: unprepared or modified signature")
+	}
+	for i, ptr := range args {
+		if ptr == nil || sig.ArgTypes[i] == nil {
 			return 0, errors.New("native: missing argument type or storage")
 		}
+		if sig.ArgTypes[i] != p.types[i] {
+			return 0, errors.New("native: unprepared or modified signature")
+		}
 	}
-	p, ok := sig.Program.(*program)
-	if !ok || !p.matches(sig) {
-		return 0, errors.New("native: unprepared or modified signature")
+	if p.voidWords {
+		return runVoid(p, fn, args), nil
 	}
 	return run(p, fn, dst, args)
 }

@@ -7,6 +7,7 @@
 package native
 
 import (
+	"runtime/native/types"
 	"testing"
 	"unsafe"
 )
@@ -32,6 +33,40 @@ func TestNarrowRegisterTransfer(t *testing.T) {
 		})
 		if reg.I[0] != tc.want || n != 0 {
 			t.Errorf("width %d signed %t got %#x, want %#x with zero allocations, got %v allocations", tc.width, tc.signed, reg.I[0], tc.want, n)
+		}
+	}
+}
+
+func TestVoidRegisterPlan(t *testing.T) {
+	limit := 6
+	if arm {
+		limit = 8
+	} else if win64 {
+		limit = 4
+	}
+	u, v := types.UInt64TypeDescriptor, types.VoidTypeDescriptor
+	words := []*descriptor{u, u, u, u, u, u, u, u, u}
+	for _, tc := range []struct {
+		name   string
+		result *descriptor
+		fixed  int
+		input  []*descriptor
+		want   bool
+	}{
+		{"empty", v, 0, nil, true},
+		{"full", v, 0, words[:limit], true},
+		{"spill", v, 0, words[:limit+1], false},
+		{"result", u, 0, words[:1], false},
+		{"variadic", v, 1, words[:2], false},
+		{"float", v, 0, []*descriptor{types.DoubleTypeDescriptor}, false},
+		{"narrow", v, 0, []*descriptor{types.UInt16TypeDescriptor}, false},
+	} {
+		var sig types.CallInterface
+		if err := PrepareVariadic(&sig, types.DefaultCall, tc.fixed, tc.result, tc.input); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := sig.Program.(*program).voidWords; got != tc.want {
+			t.Errorf("%s: voidWords = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

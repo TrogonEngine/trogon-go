@@ -156,3 +156,59 @@ func TestModeSignatureBounds(t *testing.T) {
 		t.Fatal("oversized call")
 	}
 }
+
+func TestModeVoidRegisters(t *testing.T) {
+	f := openModes(t)
+	counter := (*uint64)(f.addr(t, "counter"))
+	var sig types.CallInterface
+	type desc = types.TypeDescriptor
+	prepare := func(in ...*desc) {
+		t.Helper()
+		if err := native.Prepare(&sig, types.DefaultCall, types.VoidTypeDescriptor, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Eight words spill on amd64 but fit in registers on arm64.
+	u := types.UInt64TypeDescriptor
+	prepare(u, u, u, u, u, u, u, u)
+	words := [8]uint64{1, 2, 3, 4, 5, 6, 7, 8}
+	var args [8]unsafe.Pointer
+	for i := range words {
+		args[i] = unsafe.Pointer(&words[i])
+	}
+	if _, err := native.Call(&sig, f.addr(t, "record_eight"), nil, args[:]); err != nil || *counter != 204 {
+		t.Fatal(*counter, err)
+	}
+	prepare()
+	reset := f.addr(t, "reset_counter")
+	if n := testing.AllocsPerRun(100, func() {
+		if _, err := native.Call(&sig, reset, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 || *counter != 0 {
+		t.Fatalf("reset allocated %v times, counter = %d", n, *counter)
+	}
+	ptr, i, j := types.PointerTypeDescriptor, types.SInt32TypeDescriptor, types.UInt32TypeDescriptor
+	prepare(ptr, ptr, j, i, u, j)
+	slot, err := native.GetSymbol(nil, "__errno_location")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb := native.NewCallback(func(x uintptr) uintptr {
+		grown := modeGrow(100)
+		runtime.GC()
+		return x + uintptr(grown)
+	})
+	a, b, c, d := uint32(0xfedcba98), int32(-101), uint64(1<<52), uint32(0x87654321)
+	fn := f.addr(t, "record_void")
+	mixed := []unsafe.Pointer{unsafe.Pointer(&cb), unsafe.Pointer(&slot), unsafe.Pointer(&a),
+		unsafe.Pointer(&b), unsafe.Pointer(&c), unsafe.Pointer(&d)}
+	want := c + 5050 + uint64(a) - 303 + 5*uint64(d)
+	if code, err := native.Call(&sig, fn, nil, mixed); err != nil || code != 123 || *counter != want {
+		t.Fatalf("got %d, errno %d, err %v, want %d and errno 123", *counter, code, err, want)
+	}
+	sig.ArgTypes[5] = i
+	if _, err := native.Call(&sig, fn, nil, mixed); err == nil {
+		t.Fatal("accepted modified argument descriptor")
+	}
+}
