@@ -8,12 +8,12 @@ From the multi-repository workspace root, run the updated game in your desktop s
 
 ```sh
 report=$(mktemp -d "$PWD/output/harbor/desktop.XXXXXXXX")
-TROGON_LIVE_SDK=1 ./forks/trogon-go/trogon/harbor \
+./forks/trogon-go/trogon/harbor \
     -gpu-culling shadows -sea-seed 0 -swapchain-pacing=true -gc-window 0s \
     -duration 10s -walk-report "$report/frames.json"
 ```
 
-Omit `TROGON_LIVE_SDK` to use the game's pinned workspace. Set `TROGON_LOCKED=1` separately to measure direct handoffs between goroutines bound to OS threads. Use `-gpu-culling both` to include adaptive camera culling. The default benchmark uses shadow culling and the ordinary scheduler.
+The launcher and benchmarks use the game's workspace when available. Set `TROGON_LIVE_SDK=1` only when Harbor's imports match the sibling SDK layout. Set `TROGON_LOCKED=1` separately to measure direct handoffs between goroutines bound to OS threads. Use `-gpu-culling both` to include adaptive camera culling. The default benchmark uses shadow culling and the ordinary scheduler.
 
 ## Compare frozen packages
 
@@ -32,7 +32,7 @@ TROGON_APPEND=1 "$F/bench-harbor" build "$out/candidate"
 cmp "$out/control/sources.txt" "$out/candidate/sources.txt"
 ```
 
-The runner selects the live renderer and local platform and GPU forks through `harbor.work`. It checks the standalone audio fork only when the selected packages import it. The live SDK keeps its audio drivers in `mixer/drivers`. The shared Go fork supplies runtime/native. Each package records Git heads, digests of tracked changes, hashes of untracked files, toolchain hashes, resolved modules and binary metadata. A build fails on source drift. A walk checks the frozen package, compiler and reference stage. Keep those files together. The [CPU load program](walkload/main.go) matches the original reference and runs only during a loaded benchmark.
+The runner verifies the selected SDK and the local platform and GPU forks. It hashes the contents of an exported SDK even when the export has no Git metadata. It checks the standalone audio fork only when the selected packages import it. The live SDK keeps its audio drivers in `audio/drivers`. The shared Go fork supplies runtime/native. Each package records Git heads, digests of tracked changes, hashes of untracked files, toolchain hashes, resolved modules and binary metadata. A build fails on source drift. A walk checks the frozen package, compiler and reference stage. Keep those files together. The [CPU load program](walkload/main.go) matches the original reference and runs only during a loaded benchmark.
 
 Run the walks sequentially without other benchmarks. Complete the idle and loaded series separately. Use at least two blocks for screening, then five for qualification.
 

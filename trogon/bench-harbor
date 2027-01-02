@@ -27,7 +27,8 @@ fi
     fail 'Usage: bench-harbor build NEW_DIR | run PACKAGE NAME [20|0] [shadows|off|camera|both]'
 [[ $(git -C "$here/.." branch --show-current) == trogon ]] || fail 'Expected the shared trogon branch.'
 [[ $(sha256sum "$stage" | cut -d' ' -f1) == "$expected" ]] || fail 'Unexpected delivery stage.'
-export GOWORK="$here/harbor.work" GOEXPERIMENT=simd GOFLAGS=
+source "$here/harbor-workspace"
+export GOWORK="$harbor_work" GOEXPERIMENT=simd GOFLAGS=
 tools=$("$go" env GOTOOLDIR)
 [[ $(realpath "$tools/../../..") == "$(realpath "$here/..")" ]] || fail 'Wrong Go compiler.'
 
@@ -42,7 +43,13 @@ sources() {
                 xargs -0 -r sha256sum --
         )
     done
-    sha256sum "$here/harbor.work" "$stage" "$tools/compile" "$tools/link" "$here/../bin/go"
+    if [[ $sdk != "$root/trogon" ]]; then
+        # Game SDK exports can lack Git metadata. Fingerprint the actual files.
+        echo "$sdk"
+        (cd "$sdk" && find . -name .git -prune -o -type f -print0 |
+            LC_ALL=C sort -z | xargs -0 -r sha256sum --)
+    fi
+    sha256sum "$GOWORK" "$stage" "$tools/compile" "$tools/link" "$here/../bin/go"
 }
 
 if [[ $1 == build ]]; then
@@ -124,13 +131,20 @@ if [[ $1 == build ]]; then
         -f '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}' . |
         LC_ALL=C sort -u | sed '/^$/d' >"$package/modules.txt"
     source_dirs=(harbor forks/trogon-go)
-    modules=(trogon gpu platform)
+    sdk=$("$go" -C "$root/harbor" list -mod=readonly -m -f '{{.Dir}}' github.com/trogonengine/trogon)
+    if [[ $sdk == "$root/trogon" ]]; then
+        source_dirs+=(trogon)
+    elif [[ $GOWORK != "$root/harbor/go.work" || $sdk != "$root/"* || ! -f "$sdk/go.mod" ]]; then
+        fail 'Expected a local Harbor SDK in the engine workspace.'
+    fi
+    grep -Fxq "github.com/trogonengine/trogon $sdk" "$package/modules.txt" ||
+        fail "Expected the selected SDK at $sdk"
+    modules=(gpu platform)
     if grep -q '^github.com/trogonengine/audio ' "$package/modules.txt"; then
         modules+=(audio)
     fi
     for m in "${modules[@]}"; do
         dir="forks/$m"
-        if [[ $m == trogon ]]; then dir=trogon; fi
         grep -Fxq "github.com/trogonengine/$m $root/$dir" "$package/modules.txt" ||
             fail "Expected local $m at $root/$dir"
         source_dirs+=("$dir")
